@@ -1134,7 +1134,7 @@ pub fn install_syslinux_sectors(
     subdir: Option<&str>,
 ) -> Result<SyslinuxSectorInstall, PayloadError> {
     let bad = |msg: &str| PayloadError::BadSyslinux(msg.to_string());
-    let fs = check_bootsect(volume_boot_sector).map_err(&bad)?;
+    let fs = check_bootsect(volume_boot_sector).map_err(bad)?;
     if !sector_size.is_power_of_two() || sector_size == 0 {
         return Err(bad("sector size must be a power of two"));
     }
