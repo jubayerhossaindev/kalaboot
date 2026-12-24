@@ -13,8 +13,16 @@ fn help_output_matches_snapshot() {
     let actual = String::from_utf8(output.stdout).unwrap();
     let snapshot_path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots/help.txt");
     let expected = fs::read_to_string(snapshot_path).unwrap();
+    // Normalise platform differences before comparing: Windows prints
+    // CRLF line endings and clap reports the binary as `kalaboot-cli`
+    // (no `.exe`), while the snapshot was recorded on Linux.
+    fn normalise(s: &str) -> String {
+        s.replace("\r\n", "\n")
+            .replace("kalaboot-cli.exe", "kalaboot-cli")
+    }
     assert_eq!(
-        actual, expected,
+        normalise(&actual),
+        normalise(&expected),
         "CLI --help output changed; update the snapshot if intended"
     );
 }

@@ -77,12 +77,13 @@ fn main() {
         }
     } else {
         // MSVC target: rc.exe produces a .res that the linker consumes.
+        // Plain `rc.exe` is only on PATH inside a VS developer prompt;
+        // cargo (and CI) runs without it, so also search the Windows
+        // SDK install dirs for the newest kit's x64 rc.exe. `RC_EXE`
+        // overrides the search for local setups.
         let res = out_dir.join("kalaboot_manifest.res");
-        let status = Command::new("rc.exe")
-            .arg("/fo")
-            .arg(&res)
-            .arg(&rc)
-            .status();
+        let rc_exe = find_rc_exe().unwrap_or_else(|| PathBuf::from("rc.exe"));
+        let status = Command::new(&rc_exe).arg("/fo").arg(&res).arg(&rc).status();
         match status {
             Ok(s) if s.success() => {
                 println!("cargo:rustc-link-arg={}", res.display());
@@ -94,4 +95,44 @@ fn main() {
             }
         }
     }
+}
+
+/// Locate `rc.exe`: `RC_EXE` env override, then PATH, then the newest
+/// Windows SDK under `C:\Program Files (x86)\Windows Kits\10\bin\...`
+/// (or `C:\Program Files\Windows Kits\10\bin\...`). Returns `None`
+/// when nothing is found (e.g. Linux cross-builds, where the warning
+/// in the caller is accurate).
+fn find_rc_exe() -> Option<PathBuf> {
+    if let Ok(p) = env::var("RC_EXE") {
+        let p = PathBuf::from(p);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    if Command::new("rc.exe").arg("/?").output().is_ok() {
+        return Some(PathBuf::from("rc.exe"));
+    }
+    for kits in [
+        r"C:\Program Files (x86)\Windows Kits\10\bin",
+        r"C:\Program Files\Windows Kits\10\bin",
+    ] {
+        let Ok(entries) = std::fs::read_dir(kits) else {
+            continue;
+        };
+        let mut versions: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        versions.sort();
+        for v in versions.iter().rev() {
+            for arch in ["x64", "x86"] {
+                let cand = v.join(arch).join("rc.exe");
+                if cand.exists() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    None
 }
