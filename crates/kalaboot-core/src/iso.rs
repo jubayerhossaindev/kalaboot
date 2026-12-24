@@ -39,6 +39,11 @@ pub struct IsoInfo {
     pub is_uefi_bootable: bool,
     /// `true` when an El Torito x86 boot entry is present.
     pub is_bios_bootable: bool,
+    /// Volume label from the ISO 9660 Primary Volume Descriptor
+    /// (`pvd[40..72]`), trimmed. Empty when the image carries no
+    /// volume id. This is what Rufus uses as the volume label when
+    /// an ISO is selected — the file name is only a fallback.
+    pub volume_label: String,
 }
 
 /// Analyse an ISO image: parse its descriptors, detect Windows and
@@ -64,7 +69,7 @@ pub fn analyse_iso(path: &Path) -> Result<IsoInfo, KalabootError> {
         ));
     }
     let _system_id = ascii_field(&pvd[8..40]);
-    let _volume_id = ascii_field(&pvd[40..72]);
+    let volume_label = ascii_field(&pvd[40..72]);
 
     // Root directory record lives at offset 156 of the PVD.
     let root_len = pvd[156] as usize;
@@ -135,6 +140,7 @@ pub fn analyse_iso(path: &Path) -> Result<IsoInfo, KalabootError> {
         is_windows: has_setup_exe || has_install_wim,
         is_uefi_bootable: uefi_bootable,
         is_bios_bootable: bios_bootable,
+        volume_label,
     })
 }
 
@@ -383,7 +389,11 @@ fn iso_name(raw: &[u8]) -> String {
 }
 
 fn ascii_field(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).trim().to_string()
+    // ISO 9660 text fields are space-padded; synthetic/test images
+    // may pad with NULs instead — trim both, plus any whitespace.
+    String::from_utf8_lossy(bytes)
+        .trim_matches(|c: char| c == '\0' || c.is_whitespace())
+        .to_string()
 }
 
 fn le_u32(bytes: &[u8]) -> u32 {
@@ -497,6 +507,10 @@ mod tests {
         let info = analyse_iso(&path).unwrap();
         assert_eq!(info.size_bytes, 26 * SECTOR_SIZE);
         assert!(info.is_windows, "setup.exe + install.wim present");
+        assert_eq!(
+            info.volume_label, "TESTVOL",
+            "PVD volume id (sector 16, bytes 40..72) must survive as volume_label"
+        );
         assert!(info.is_bios_bootable, "El Torito x86 boot entry");
         assert!(info.is_uefi_bootable, "efi/boot/bootx64.efi present");
         assert_eq!(info.sha256.len(), 64);

@@ -3186,10 +3186,19 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                         info.is_uefi_bootable,
                         info.is_bios_bootable,
                     );
-                    if let Some(label) = path.file_stem().map(|s| s.to_string_lossy().into_owned())
-                    {
-                        // Volume label from the ISO name, upper-cased, Rufus-style.
-                        let mut lbl: String = label
+                    // Volume label, Rufus-style: first the ISO's own
+                    // volume id (PVD, read by analyse_iso), falling
+                    // back to the file name only when the image
+                    // carries no volume id.
+                    let raw_label = if !info.volume_label.is_empty() {
+                        info.volume_label.clone()
+                    } else {
+                        path.file_stem()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_default()
+                    };
+                    if !raw_label.is_empty() {
+                        let mut lbl: String = raw_label
                             .chars()
                             .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
                             .collect();
