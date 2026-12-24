@@ -3,3 +3,4 @@ fuzz/target/
 .agents/
 *.exe
 .mingw-libs/
+.github/workflows/
