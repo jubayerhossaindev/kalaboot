@@ -16785,15 +16785,13 @@ impl LocaleSession {
     /// Bengali overlay for `"bn"`, KalaBoot's `en` table as
     /// fallback; on other targets it is `lookup_or_key` directly
     /// (no Win32 `t_code` there).
+    /// Resolve a short KalaBoot key (`"device"`, `"start"`, …) for the
+    /// session locale. Same implementation on every platform:
+    /// the i18n table, with the embedded Rufus table as fallback
+    /// for non-Bengali locales. Rufus keys (`"IDS_…"`, `"MSG_…"`)
+    /// go through [`Self::rufus_text`] instead.
     pub fn text(&self, key: &str) -> String {
-        #[cfg(windows)]
-        {
-            crate::i18n::t_code(&self.code, key)
-        }
-        #[cfg(not(windows))]
-        {
-            lookup_or_key(&self.code, key)
-        }
+        crate::i18n::t_code(&self.code, key)
     }
 
     /// Resolve a raw Rufus key (`"IDS_DEVICE_TXT"`, `"MSG_085"`, …)
@@ -17146,11 +17144,11 @@ mod tests {
 
     #[test]
     fn locale_session_text_and_log() {
-        // Rufus keys go through `rufus_text` on every platform:
-        // `text()` takes KalaBoot short keys ("device", "start") on
-        // Windows, so passing a Rufus key to it hits the missing-key
-        // fallback (debug_assert) there.
+        // Short keys go through `text()` on every platform; Rufus
+        // keys (`IDS_…`, `IDC_…`) go through `rufus_text()`.
         let s = LocaleSession::from_code("en-US");
+        assert_eq!(s.text("device"), "Device");
+        assert_eq!(s.text("start"), "Start");
         assert_eq!(s.rufus_text("IDS_DEVICE_TXT"), "Device");
         assert_eq!(s.rufus_text("IDC_START"), "Start");
         assert_eq!(s.embedded_string_count(), 430);

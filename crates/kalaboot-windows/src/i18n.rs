@@ -467,8 +467,8 @@ pub fn t_code_with(code: &str, key: &str, lookup: &dyn Fn(&str, &str) -> Option<
 
 /// Look up a string for a BCP 47 locale code in the Rufus locale table
 /// (`crate::locales::lookup`, Group C's `.loc` data), with the
-/// fallback rules of [`t_code_with`].
-#[cfg(windows)]
+/// fallback rules of [`t_code_with`]. Pure — available on every
+/// platform, so `LocaleSession::text` uses it on Linux too.
 pub fn t_code(code: &str, key: &str) -> String {
     t_code_with(code, key, &|c, k| {
         crate::locales::lookup(c, k).map(|s| s.to_string())
