@@ -337,7 +337,21 @@ pub fn extract_zip_bytes(
     let mut files = 0usize;
     std::fs::create_dir_all(dest_dir).map_err(|e| ZipError::Io(e.to_string()))?;
     for entry in &entries {
-        // Reject absolute paths and `..` components.
+        // Reject absolute paths and `..` components. ZIP entry names
+        // are a portable format, so this must NOT rely on the host
+        // OS's `Path` semantics: on Windows `/tmp/evil.txt` is NOT
+        // absolute (no drive letter), and on Linux `..\evil.txt`
+        // is a literal filename — both must still be rejected.
+        // Split on both separators and check the parts.
+        let name = entry.name.as_str();
+        let starts_absolute = name.starts_with('/') || name.starts_with('\\');
+        let has_drive = name.len() >= 2
+            && name.as_bytes()[1] == b':'
+            && name.as_bytes()[0].is_ascii_alphabetic();
+        let has_parent = name.split(['/', '\\']).any(|part| part == "..");
+        if starts_absolute || has_drive || has_parent {
+            return Err(ZipError::PathTraversal(entry.name.clone()));
+        }
         let rel = Path::new(&entry.name);
         if rel.is_absolute()
             || rel
