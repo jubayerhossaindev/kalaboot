@@ -1,0 +1,8 @@
+# Dependabot keeps every GitHub Action on its latest release (free).
+# It opens a PR whenever a pinned action has a newer version.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
