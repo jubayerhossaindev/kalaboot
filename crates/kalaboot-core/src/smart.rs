@@ -217,8 +217,8 @@ pub fn build_sat_cdb12_buf(cmd: &AtaPassthroughCmd, buf_len: usize) -> [u8; 12] 
     };
     let mut cdb = [0u8; 12];
     cdb[0] = SAT_ATA_PASSTHROUGH_12;
-    cdb[1] = (protocol << 1) | 0; // extend = 0
-    cdb[2] = (0 << 5) | (t_dir << 3) | (1 << 2) | t_length; // ck_cond=0, byte_block=1
+    cdb[1] = protocol << 1; // extend = 0
+    cdb[2] = (t_dir << 3) | (1 << 2) | t_length; // ck_cond=0, byte_block=1
     cdb[3] = cmd.features;
     cdb[4] = (buf_len >> 9) as u8;
     cdb[5] = (cmd.lba & 0xff) as u8;
@@ -811,6 +811,7 @@ pub const VIDPID_SCORE: &[(u16, u16, i32)] = &[
     (0x6557, 0x0021, -5),
 ];
 
+/// One gigabyte in bytes (decimal, 1,000,000,000), as Rufus sizes drives.
 pub const GB: u64 = 1_000_000_000;
 
 /// Rufus `IsHDD` — the full scoring, with the per-item breakdown
@@ -916,6 +917,7 @@ pub struct SmartReadout {
 }
 
 impl SmartReadout {
+    /// Attributes currently failing: pre-fail attributes at or below their threshold.
     pub fn failing(&self) -> Vec<&SmartAttribute> {
         failing_attributes(&self.attributes, &self.thresholds)
     }
@@ -1469,7 +1471,7 @@ mod tests {
             ata_cmd: ATA_IDENTIFY_DEVICE,
             features: 0,
             sector_count: 1,
-            lba: 0x0012_34,
+            lba: 0x0000_1234,
             device: 0xa0,
         };
         let cdb = build_sat_cdb12_buf(&cmd, 512);

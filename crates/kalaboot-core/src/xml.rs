@@ -216,7 +216,7 @@ pub fn xml_get_val<'a>(node: &'a XmlNode, path: &[PathSeg<'a>]) -> Option<&'a st
 
 /// The Nth element with the same name as `node` among `siblings` —
 /// `ezxml_idx` (index 0 returns the element itself).
-pub fn xml_idx<'a>(siblings: &'a [XmlNode], idx: usize) -> Option<&'a XmlNode> {
+pub fn xml_idx(siblings: &[XmlNode], idx: usize) -> Option<&XmlNode> {
     siblings.get(idx)
 }
 
@@ -262,12 +262,10 @@ impl Parser {
         self.chars.get(self.pos).copied()
     }
     fn starts_with(&self, s: &str) -> bool {
-        let mut i = self.pos;
-        for ch in s.chars() {
+        for (i, ch) in (self.pos..).zip(s.chars()) {
             if self.chars.get(i).copied() != Some(ch) {
                 return false;
             }
-            i += 1;
         }
         true
     }
@@ -554,10 +552,9 @@ fn decode_entities_in(s: &str, entities: &HashMap<String, String>, depth: usize)
                             num.parse::<u32>().ok()?
                         };
                         char::from_u32(code)?.to_string()
-                    } else if let Some(v) = entities.get(&name) {
-                        decode_entities_in(v, entities, depth + 1)?
                     } else {
-                        return None;
+                        let v = entities.get(&name)?;
+                        decode_entities_in(v, entities, depth + 1)?
                     }
                 }
             };
@@ -578,14 +575,18 @@ fn decode_input(bytes: &[u8]) -> String {
     if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
         // UTF-16LE BOM.
         let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         return String::from_utf16_lossy(&units);
     }
     if bytes.len() >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF {
         let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_be_bytes([c[0], c[1]]))
             .collect();
         return String::from_utf16_lossy(&units);
@@ -593,7 +594,9 @@ fn decode_input(bytes: &[u8]) -> String {
     if bytes.len() >= 2 && bytes[1] == 0 && bytes[0] != 0 {
         // UTF-16LE without BOM (ASCII text shows as `X\0X\0...`).
         let units: Vec<u16> = bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         return String::from_utf16_lossy(&units);

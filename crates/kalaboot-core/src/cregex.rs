@@ -46,6 +46,13 @@
 /// (Rufus: `REGEX_VM_MAX_MATCHES` = 64).
 pub const REGEX_VM_MAX_MATCHES: usize = 64;
 
+/// One capture group's span: (start, end) byte offsets, or `None`
+/// when the group did not participate in the match.
+pub type CaptureSpan = Option<(usize, usize)>;
+
+/// All capture groups of one match (slot 0 is the whole match).
+pub type Captures = Vec<CaptureSpan>;
+
 /// Maximum repeat count in one `{n}` / `{n,}` / `{n,m}` interval.
 ///
 /// Rufus has **no** cap here: `cregex_parse.c` `parse_interval`
@@ -509,7 +516,7 @@ impl Program {
     /// Run the program on `text` — `cregex_program_run`.
     /// Returns the capture spans (byte ranges; slot 0 is the whole
     /// match) on success, `None` when there is no match.
-    pub fn run(&self, text: &str) -> Option<Vec<Option<(usize, usize)>>> {
+    pub fn run(&self, text: &str) -> Option<Captures> {
         vm_run(self, text.as_bytes())
     }
 
@@ -799,8 +806,8 @@ fn add_thread(
 /// its MATCH truncates the loop continuation, while a greedy split
 /// lists the loop branch first, so the continuation survives and a
 /// longer match overwrites the shorter one later.
-fn vm_run(program: &Program, text: &[u8]) -> Option<Vec<Option<(usize, usize)>>> {
-    let nslots = program.ncaptures.max(2).min(REGEX_VM_MAX_MATCHES);
+fn vm_run(program: &Program, text: &[u8]) -> Option<Captures> {
+    let nslots = program.ncaptures.clamp(2, REGEX_VM_MAX_MATCHES);
     let text_len = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     let mut visited = vec![0i32; program.instructions.len()];
     let mut current: Vec<Thread> = Vec::new();
@@ -863,18 +870,18 @@ fn vm_run(program: &Program, text: &[u8]) -> Option<Vec<Option<(usize, usize)>>>
                         );
                     }
                 }
-                Instr::CharacterClassNegated(klass) => {
-                    if sp < text_len && !class_contains(klass, text[sp]) {
-                        add_thread(
-                            program,
-                            thread.pc + 1,
-                            sp + 1,
-                            text_len,
-                            thread.captures.clone(),
-                            &mut visited,
-                            &mut next,
-                        );
-                    }
+                Instr::CharacterClassNegated(klass)
+                    if sp < text_len && !class_contains(klass, text[sp]) =>
+                {
+                    add_thread(
+                        program,
+                        thread.pc + 1,
+                        sp + 1,
+                        text_len,
+                        thread.captures.clone(),
+                        &mut visited,
+                        &mut next,
+                    );
                 }
                 // SPLIT / JUMP / assertions / SAVE are handled in
                 // `add_thread` and never survive into a thread list.
@@ -890,7 +897,7 @@ fn vm_run(program: &Program, text: &[u8]) -> Option<Vec<Option<(usize, usize)>>>
     }
     matched.map(|caps| {
         // Pair the slots up into (start, end) spans.
-        let mut out: Vec<Option<(usize, usize)>> = Vec::new();
+        let mut out: Captures = Vec::new();
         let mut i = 0;
         while i + 1 < caps.len() {
             out.push(match (caps[i], caps[i + 1]) {
@@ -908,7 +915,7 @@ impl Program {
     /// order — each entry is the capture spans of one match
     /// (slot 0 is the whole match). An empty match advances one
     /// byte so the scan always terminates (Pike-VM, linear time).
-    pub fn find_all(&self, text: &str) -> Vec<Vec<Option<(usize, usize)>>> {
+    pub fn find_all(&self, text: &str) -> Vec<Captures> {
         let bytes = text.as_bytes();
         let mut out = Vec::new();
         let mut from = 0usize;
@@ -931,7 +938,7 @@ impl Program {
     /// Run the program on the substring of `text` starting at byte
     /// offset `from` (the reported spans are absolute offsets).
     /// `None` when there is no match at or after `from`.
-    pub fn run_from(&self, text: &str, from: usize) -> Option<Vec<Option<(usize, usize)>>> {
+    pub fn run_from(&self, text: &str, from: usize) -> Option<Captures> {
         if from > text.len() {
             return None;
         }
@@ -947,7 +954,7 @@ impl Program {
 
 /// Find all non-overlapping matches of `pattern` in `text`.
 /// Returns `None` when the pattern is malformed.
-pub fn regex_find_all(pattern: &str, text: &str) -> Option<Vec<Vec<Option<(usize, usize)>>>> {
+pub fn regex_find_all(pattern: &str, text: &str) -> Option<Vec<Captures>> {
     compile(pattern).map(|p| p.find_all(text))
 }
 
@@ -1001,7 +1008,7 @@ pub fn regex_replace_all(pattern: &str, text: &str, replacement: &str) -> Option
 /// the way Rufus uses the engine (e.g. progress-line matching in
 /// `RunCommandWithProgress`).
 /// Returns `None` when the pattern is malformed.
-pub fn regex_search(pattern: &str, text: &str) -> Option<Option<Vec<Option<(usize, usize)>>>> {
+pub fn regex_search(pattern: &str, text: &str) -> Option<Option<Captures>> {
     compile(pattern).map(|p| p.run(text))
 }
 
@@ -1015,7 +1022,7 @@ pub fn regex_is_match(pattern: &str, text: &str) -> Option<bool> {
 mod tests {
     use super::*;
 
-    fn caps_text(text: &str, caps: &[Option<(usize, usize)>], i: usize) -> Option<String> {
+    fn caps_text(text: &str, caps: &[CaptureSpan], i: usize) -> Option<String> {
         caps.get(i)
             .and_then(|o| *o)
             .map(|(s, e)| text[s..e].to_string())

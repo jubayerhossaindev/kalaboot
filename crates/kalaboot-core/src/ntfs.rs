@@ -28,9 +28,9 @@
 //! (`res/uefi/uefi-ntfs.img`, GPL), and KalaBoot fetches it into
 //! its download cache ([`ensure_uefi_ntfs_blob`]) and verifies size
 //! + SHA-256 ([`UEFI_NTFS_IMG_SHA256`]) before ever using it. A
-//! missing, wrong-size or wrong-hash blob is a loud
-//! `NotSupported` with the exact download URL and hash — never a
-//! silent fallback to an unbootable stick.
+//!   missing, wrong-size or wrong-hash blob is a loud
+//!   `NotSupported` with the exact download URL and hash — never a
+//!   silent fallback to an unbootable stick.
 
 use crate::disk::Disk;
 use crate::error::KalabootError;
@@ -187,9 +187,7 @@ pub fn uefi_ntfs_blob_status_with_manifest(
         return UefiNtfsBlobStatus::Missing;
     };
     if meta.len() != manifest.size_bytes {
-        return UefiNtfsBlobStatus::WrongSize {
-            actual: meta.len(),
-        };
+        return UefiNtfsBlobStatus::WrongSize { actual: meta.len() };
     }
     // Boot signature 0x55AA at offset 510 — the image is a bootable
     // FAT image, not random data of the right length.
@@ -268,8 +266,7 @@ pub fn ensure_uefi_ntfs_blob<T: crate::net::HttpTransport + ?Sized>(
     user_agent: &str,
     progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, KalabootError> {
-    std::fs::create_dir_all(cache_dir)
-        .map_err(|e| crate::error::io_with_path(e, cache_dir))?;
+    std::fs::create_dir_all(cache_dir).map_err(|e| crate::error::io_with_path(e, cache_dir))?;
     let path = cache_dir.join(UEFI_NTFS_IMG_FILE_NAME);
     if verify_uefi_ntfs_blob(&path).is_ok() {
         return Ok(path);
@@ -287,9 +284,8 @@ pub fn ensure_uefi_ntfs_blob<T: crate::net::HttpTransport + ?Sized>(
     .map_err(|e| KalabootError::Io(std::io::Error::other(e)))?;
     // `download_resumable` already verified length + SHA-256;
     // verify once more so a corrupt cache can never slip through.
-    verify_uefi_ntfs_blob(&path).map_err(|e| {
+    verify_uefi_ntfs_blob(&path).inspect_err(|_e| {
         let _ = std::fs::remove_file(&path);
-        e
     })?;
     Ok(path)
 }
@@ -352,12 +348,7 @@ pub fn write_uefi_ntfs_layout(
                 data_start - 1,
                 "UEFI_NTFS",
             ),
-            (
-                GptPartitionKind::BasicData,
-                data_start,
-                last_usable,
-                label,
-            ),
+            (GptPartitionKind::BasicData, data_start, last_usable, label),
         ],
     )?;
     // DD-copy the verified blob over the ESP.
@@ -590,10 +581,7 @@ mod tests {
     fn uefi_ntfs_blob_status_reports_truthfully() {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("nope.img");
-        assert_eq!(
-            uefi_ntfs_blob_status(&missing),
-            UefiNtfsBlobStatus::Missing
-        );
+        assert_eq!(uefi_ntfs_blob_status(&missing), UefiNtfsBlobStatus::Missing);
         // Wrong size.
         let small = dir.path().join("small.img");
         std::fs::write(&small, b"tiny").unwrap();
@@ -663,15 +651,19 @@ mod tests {
         let gpt_entry = &image[2 * 512..2 * 512 + 16];
         assert_eq!(
             gpt_entry,
-            &[0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11, 0xBA, 0x4B, 0x00, 0xA0, 0xC9,
-                0x3E, 0xC9, 0x3B]
+            &[
+                0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11, 0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E,
+                0xC9, 0x3B
+            ]
         );
         // GPT entry 2 is a basic data partition starting at 4096.
         let gpt_entry2 = &image[2 * 512 + 128..2 * 512 + 128 + 16];
         assert_eq!(
             gpt_entry2,
-            &[0xA2, 0xA0, 0xD0, 0xEB, 0xE5, 0xB9, 0x33, 0x44, 0x87, 0xC0, 0x68, 0xB6, 0xB7,
-                0x26, 0x99, 0xC7]
+            &[
+                0xA2, 0xA0, 0xD0, 0xEB, 0xE5, 0xB9, 0x33, 0x44, 0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26,
+                0x99, 0xC7
+            ]
         );
     }
 
@@ -686,8 +678,8 @@ mod tests {
         let f = std::fs::File::create(&target).unwrap();
         f.set_len(256 * 1024 * 1024).unwrap();
         drop(f);
-        let err = write_uefi_ntfs_chain(&target, "KALABOOT", &blob_path, &manifest, None)
-            .unwrap_err();
+        let err =
+            write_uefi_ntfs_chain(&target, "KALABOOT", &blob_path, &manifest, None).unwrap_err();
         let msg = format!("{err}");
         assert!(msg.contains("SHA-256"), "{msg}");
         assert!(msg.contains(UEFI_NTFS_IMG_URL), "{msg}");
@@ -705,8 +697,7 @@ mod tests {
         f.set_len(4 * 1024 * 1024).unwrap();
         drop(f);
         assert!(matches!(
-            write_uefi_ntfs_chain(&target, "KALABOOT", &blob_path, &manifest, None)
-                .unwrap_err(),
+            write_uefi_ntfs_chain(&target, "KALABOOT", &blob_path, &manifest, None).unwrap_err(),
             KalabootError::NotSupported(_)
         ));
     }
@@ -722,14 +713,8 @@ mod tests {
         let f = std::fs::File::create(&target).unwrap();
         f.set_len(256 * 1024 * 1024).unwrap();
         drop(f);
-        let err = write_uefi_ntfs_chain(
-            &target,
-            "KALABOOT",
-            &blob_path,
-            &manifest,
-            Some('E'),
-        )
-        .unwrap_err();
+        let err = write_uefi_ntfs_chain(&target, "KALABOOT", &blob_path, &manifest, Some('E'))
+            .unwrap_err();
         let msg = format!("{err}");
         assert!(msg.contains("Windows"), "{msg}");
         assert!(std::fs::read(&target).unwrap().iter().all(|&b| b == 0));
@@ -766,14 +751,10 @@ mod tests {
         }
         impl HttpTransport for StaticTransport {
             fn get(&self, _req: &DownloadRequest) -> Result<HttpResponse, String> {
-                self.calls
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 Ok(HttpResponse {
                     status: 200,
-                    headers: vec![(
-                        "Content-Length".to_string(),
-                        self.body.len().to_string(),
-                    )],
+                    headers: vec![("Content-Length".to_string(), self.body.len().to_string())],
                     body: self.body.clone(),
                 })
             }
@@ -791,7 +772,10 @@ mod tests {
         let cache = dir.path().join("files");
         let path = ensure_uefi_ntfs_blob(&t, &cache, "test", &mut |_, _| {}).unwrap();
         assert_eq!(path, cache.join("uefi-ntfs.img"));
-        assert_eq!(uefi_ntfs_blob_status(&path), UefiNtfsBlobStatus::PresentVerified);
+        assert_eq!(
+            uefi_ntfs_blob_status(&path),
+            UefiNtfsBlobStatus::PresentVerified
+        );
         assert_eq!(t.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
         // Second call: cache hit, no network.
         let path2 = ensure_uefi_ntfs_blob(&t, &cache, "test", &mut |_, _| {}).unwrap();

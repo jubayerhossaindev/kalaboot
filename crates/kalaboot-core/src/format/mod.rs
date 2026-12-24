@@ -174,9 +174,14 @@ const PARTITION_GUID: [u8; 16] = [
 ];
 
 /// Write a GPT (protective MBR + primary + backup headers, one partition)
-/// at `path`. The partition spans the first usable LBA (34) to the last
-/// usable LBA and is of `kind`. The image must be at least 67 sectors
-/// (34 + 32 + 1) — real USB sticks always are.
+/// at `path`. The partition starts at the 1 MiB boundary (LBA 2048,
+/// Rufus-style alignment) and spans to the last usable LBA, and is of
+/// `kind`. The header's first usable LBA stays 34 (GPT spec); only the
+/// partition itself is 1 MiB aligned. The image must be at least 67
+/// sectors (34 + 32 + 1) — real USB sticks always are. On an image too
+/// small for 1 MiB alignment (first usable LBA 2048 past the last
+/// usable LBA, e.g. the 1 MiB test fixture), the partition falls back
+/// to the first usable LBA (34) instead of failing.
 pub fn write_gpt(path: &Path, kind: GptPartitionKind) -> Result<(), KalabootError> {
     let size = std::fs::metadata(path)
         .map_err(|e| crate::error::io_with_path(e, path))?
@@ -188,10 +193,12 @@ pub fn write_gpt(path: &Path, kind: GptPartitionKind) -> Result<(), KalabootErro
         ));
     }
     let last_usable = total_sectors - 1 - 32;
-    write_gpt_partitions(
-        path,
-        &[(kind, GPT_FIRST_USABLE_LBA, last_usable, "KalaBoot")],
-    )
+    let first = if FIRST_PARTITION_LBA <= last_usable {
+        FIRST_PARTITION_LBA
+    } else {
+        GPT_FIRST_USABLE_LBA
+    };
+    write_gpt_partitions(path, &[(kind, first, last_usable, "KalaBoot")])
 }
 
 /// One GPT partition for [`write_gpt_partitions`]: kind, first LBA,
@@ -389,14 +396,21 @@ pub fn fat32_geometry(size_bytes: u64) -> Result<Fat32Geometry, KalabootError> {
         32
     };
     // Iteratively size the FAT (Microsoft's algorithm, simplified).
+    // The FAT must hold one 4-byte entry per cluster *plus* the two
+    // reserved entries (clusters 0 and 1), so the need is computed
+    // from `clusters + 2`, not `clusters` — otherwise the FAT ends
+    // up a few entries short of the cluster count (e.g. at 8 GiB).
+    // Break as soon as the FAT is big enough (`need <= fat_sectors`):
+    // with the +2 the iteration can otherwise oscillate between two
+    // adjacent sizes instead of landing on an exact fixed point.
     let mut fat_sectors: u32 = 0;
     let (data_sectors, cluster_count) = loop {
         let data = total_sectors
             .saturating_sub(reserved)
             .saturating_sub(num_fats * fat_sectors);
         let clusters = data / spc;
-        let need = (u64::from(clusters) * 4).div_ceil(SECTOR_SIZE) as u32;
-        if need == fat_sectors {
+        let need = ((u64::from(clusters) + 2) * 4).div_ceil(SECTOR_SIZE) as u32;
+        if need <= fat_sectors {
             break (data, clusters);
         }
         fat_sectors = need;
@@ -838,8 +852,21 @@ impl Fat32Writer {
         for &cluster in &chain {
             let want = remaining.min(self.cluster_bytes as u64) as usize;
             if want > 0 {
-                data.read_exact(&mut buf[..want])
-                    .map_err(KalabootError::Io)?;
+                // A source that ends before delivering the declared
+                // `size` means the declared file cannot be completed
+                // on this volume as stated: refuse it with the same
+                // capacity error as the pre-flight space check (and
+                // no directory entry is created, so nothing partial
+                // is left behind) instead of a mid-copy I/O error.
+                data.read_exact(&mut buf[..want]).map_err(|e| {
+                    if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                        KalabootError::NotSupported(format!(
+                            "not enough free space on the FAT32 volume for {rel_path} ({size} bytes)"
+                        ))
+                    } else {
+                        KalabootError::Io(e)
+                    }
+                })?;
             }
             self.write_cluster(cluster, &buf[..want])?;
             remaining -= want as u64;
@@ -1468,9 +1495,12 @@ mod tests {
             entries.extend_from_slice(&read_sector_at(&path, s));
         }
         assert_eq!(crc32(&entries), entries_crc);
-        // First entry: basic-data GUID, spans 34..last usable.
+        // First entry: basic-data GUID, spans 2048..last usable.
         assert_eq!(&entries[0..16], &GptPartitionKind::BasicData.type_guid());
-        assert_eq!(u64::from_le_bytes(entries[32..40].try_into().unwrap()), 34);
+        assert_eq!(
+            u64::from_le_bytes(entries[32..40].try_into().unwrap()),
+            2048
+        );
         let total_sectors = 64 * 1024 * 1024 / 512;
         assert_eq!(
             u64::from_le_bytes(entries[40..48].try_into().unwrap()),

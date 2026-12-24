@@ -159,8 +159,7 @@ pub fn check_bootsect(sector: &[u8]) -> Result<BootSectorFs, &'static str> {
     if fats == 0 || total_sectors == 0 {
         return Err("invalid FAT BPB");
     }
-    let root_dir_sectors =
-        ((root_entries * 32) + (bytes_per_sector as u32 - 1)) / bytes_per_sector as u32;
+    let root_dir_sectors = (root_entries * 32).div_ceil(bytes_per_sector as u32);
     let fat_size = if sectors_per_fat != 0 {
         sectors_per_fat
     } else {
@@ -260,6 +259,7 @@ impl SyslinuxInstallPlan {
         boot_type_is_v6 || image_version.map(|v| v.is_v5_or_later()).unwrap_or(false)
     }
 
+    /// Build the install plan for one drive: Syslinux version, filesystem and sector geometry.
     pub fn new(
         drive_index: u32,
         drive_letter: char,
@@ -318,7 +318,7 @@ mod tests {
         let (v, ext) = get_syslinux_version(&buf).unwrap();
         assert_eq!(v, SyslinuxVersion::new(6, 4));
         assert_eq!(ext, "");
-        assert!(get_syslinux_version(&vec![0u8; 100]).is_none());
+        assert!(get_syslinux_version(&[0u8; 100]).is_none());
         assert!(get_syslinux_version(&vec![0u8; 512]).is_none());
     }
 

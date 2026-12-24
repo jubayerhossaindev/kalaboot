@@ -174,10 +174,10 @@ pub struct VdsPartitionInfo {
 /// Select the partitions `DeletePartition` would delete (Rufus
 /// `DeletePartition`): when `partition_offset` is 0 every partition
 /// is deleted, otherwise only the one at that offset.
-pub fn partitions_to_delete<'a>(
-    partitions: &'a [VdsPartitionInfo],
+pub fn partitions_to_delete(
+    partitions: &[VdsPartitionInfo],
     partition_offset: u64,
-) -> Vec<&'a VdsPartitionInfo> {
+) -> Vec<&VdsPartitionInfo> {
     partitions
         .iter()
         .filter(|p| partition_offset == 0 || p.offset == partition_offset)
@@ -189,6 +189,7 @@ pub fn partitions_to_delete<'a>(
 // ---------------------------------------------------------------------------
 
 #[cfg(windows)]
+/// Windows implementation: real VDS COM (`IVdsServiceLoader` / `IVdsService`).
 pub mod win {
     use super::*;
     use std::ffi::c_void;
@@ -1077,6 +1078,7 @@ pub mod win {
 // ---------------------------------------------------------------------------
 
 #[cfg(not(windows))]
+/// Non-Windows stub: VDS COM is Windows-only; every operation returns `NotSupported`.
 pub mod win {
     use super::*;
 

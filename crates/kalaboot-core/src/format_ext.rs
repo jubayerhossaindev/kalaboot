@@ -1072,6 +1072,7 @@ mod fmifs {
             .map_err(|e| KalabootError::NotSupported(format!("fmifs: LoadLibrary failed: {e}")))
     }
 
+    /// Windows implementation: format a volume with the native `fmifs.dll` formatter (`FormatEx`), reporting progress through `on_event`.
     pub fn format_native_impl(
         volume_name: &str,
         fs: FileSystem,
@@ -1161,6 +1162,7 @@ mod fmifs {
         Ok(())
     }
 
+    /// Windows implementation: run a `chkdsk`-style check on a drive via `fmifs.dll`, reporting progress as a percentage.
     pub fn check_disk_impl(
         drive_letter: char,
         fs: FileSystem,
@@ -1500,11 +1502,17 @@ pub fn fat16_br_matches(image: &[u8], fd: bool, ros: bool) -> bool {
     region_matches(image, 0x0, code_0) && region_matches(image, 0x3e, code_3e)
 }
 
+/// Boot-record code tables for one FAT32 PBR variant: the 0x52
+/// code, the 0x3F0 code, and an optional extra table at its offset
+/// (`O` is the offset type: byte offset in an image, or byte offset
+/// in a volume for the writer).
+type Fat32PbrTables<'a, O> = (&'a [u8], &'a [u8], Option<(O, &'a [u8])>);
+
 /// Check whether a volume image's FAT32 boot record matches the
 /// ms-sys tables exactly (ms-sys `entire_fat_32_*_br_matches`,
 /// BPB left alone). The `variant` selects the code tables.
 pub fn fat32_br_matches(image: &[u8], variant: PbrBootType) -> bool {
-    let (code_52, code_3f0, extra): (&[u8], &[u8], Option<(usize, &[u8])>) = match variant {
+    let (code_52, code_3f0, extra): Fat32PbrTables<'_, usize> = match variant {
         PbrBootType::FreeDos => (BR_FAT32FD_0X52, BR_FAT32FD_0X3F0, None),
         PbrBootType::ReactOs => (
             BR_FAT32ROS_0X52,
@@ -1629,27 +1637,26 @@ pub fn write_pbr<W: std::io::Read + std::io::Write + std::io::Seek>(
                         if i == 0 { "primary" } else { "secondary" }
                     )));
                 }
-                let (code_52, code_3f0, extra): (&[u8], &[u8], Option<(u64, &[u8])>) =
-                    match boot_type {
-                        PbrBootType::FreeDos => (BR_FAT32FD_0X52, BR_FAT32FD_0X3F0, None),
-                        PbrBootType::ReactOs => (
-                            BR_FAT32ROS_0X52,
-                            BR_FAT32ROS_0X3F0,
-                            Some((0x1c00, BR_FAT32ROS_0X1C00)),
-                        ),
-                        PbrBootType::KolibriOs => (BR_FAT32KOS_0X52, &[], None),
-                        PbrBootType::BootMgr => (
-                            BR_FAT32PE_0X52,
-                            BR_FAT32PE_0X3F0,
-                            Some((0x1800, BR_FAT32PE_0X1800)),
-                        ),
-                        PbrBootType::WinPe => (
-                            BR_FAT32NT_0X52,
-                            BR_FAT32NT_0X3F0,
-                            Some((0x1800, BR_FAT32NT_0X1800)),
-                        ),
-                        PbrBootType::Standard => (BR_FAT32_0X52, BR_FAT32_0X3F0, None),
-                    };
+                let (code_52, code_3f0, extra): Fat32PbrTables<'_, u64> = match boot_type {
+                    PbrBootType::FreeDos => (BR_FAT32FD_0X52, BR_FAT32FD_0X3F0, None),
+                    PbrBootType::ReactOs => (
+                        BR_FAT32ROS_0X52,
+                        BR_FAT32ROS_0X3F0,
+                        Some((0x1c00, BR_FAT32ROS_0X1C00)),
+                    ),
+                    PbrBootType::KolibriOs => (BR_FAT32KOS_0X52, &[], None),
+                    PbrBootType::BootMgr => (
+                        BR_FAT32PE_0X52,
+                        BR_FAT32PE_0X3F0,
+                        Some((0x1800, BR_FAT32PE_0X1800)),
+                    ),
+                    PbrBootType::WinPe => (
+                        BR_FAT32NT_0X52,
+                        BR_FAT32NT_0X3F0,
+                        Some((0x1800, BR_FAT32NT_0X1800)),
+                    ),
+                    PbrBootType::Standard => (BR_FAT32_0X52, BR_FAT32_0X3F0, None),
+                };
                 write_table(w, base, 0x0, BR_FAT32_0X0)?;
                 write_table(w, base, 0x47, LABEL_11_CHAR)?;
                 write_table(w, base, 0x52, code_52)?;
@@ -2237,7 +2244,7 @@ pub fn build_jbd2_superblock(block_size: u32, journal_blocks: u32, uuid: &[u8; 1
                             // s_feature_compat/incompat/ro_compat = 0
     sb[0x30..0x40].copy_from_slice(uuid); // s_uuid
     be32(&mut sb, 0x40, 1); // s_nr_users
-    be32(&mut sb, 0x44, block_size as u32); // s_dynsuper
+    be32(&mut sb, 0x44, block_size); // s_dynsuper
     sb
 }
 
@@ -3189,7 +3196,7 @@ mod tests {
         drop(f);
         let data = std::fs::read(&path).unwrap();
         assert!(data[..1024].iter().all(|&b| b == 0));
-        assert!(data[32 * 1024 * 1024..].iter().any(|&b| b == 0xff));
+        assert!(data[32 * 1024 * 1024..].contains(&0xff));
         let tail_start = 64 * 1024 * 1024 - 2048 * 512;
         assert!(data[tail_start..].iter().all(|&b| b == 0));
         std::fs::remove_file(&path).unwrap();
@@ -3288,7 +3295,7 @@ mod tests {
         // Inode table starts after boot(1) + super(1) + gdt + bitmaps:
         // for 64MB/1K: groups = ceil(65536/8192) = 8, gdt = ceil(8*64/1024)=1
         // itable block = 4 + gdt = 5 -> byte offset 5*1024.
-        let ino2_off = 5 * 1024 + (2 - 1) * 128;
+        let ino2_off = 5 * 1024 + 128;
         let mode = u16_at(&data, ino2_off);
         assert_eq!(mode, EXT_S_IFDIR | 0o755);
         let links = u16_at(&data, ino2_off + 0x1a);

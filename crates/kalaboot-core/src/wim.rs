@@ -100,16 +100,27 @@ pub const WIM_MAGIC_PIPABLE: u64 = 0x0000_004D_5750_4C57;
 
 /// Header flags (`wimlib/header.h`).
 pub const WIM_FLAG_RESERVED: u32 = 0x0000_0001;
+/// The WIM uses compression (generic flag; the type bit says which format).
 pub const WIM_FLAG_COMPRESSION: u32 = 0x0000_0002;
+/// The WIM is read-only.
 pub const WIM_FLAG_READONLY: u32 = 0x0000_0004;
+/// The WIM is split across several files.
 pub const WIM_FLAG_SPANNED: u32 = 0x0000_0008;
+/// The WIM holds only file resources, no metadata.
 pub const WIM_FLAG_RESOURCE_ONLY: u32 = 0x0000_0010;
+/// The WIM holds only metadata, no file resources.
 pub const WIM_FLAG_METADATA_ONLY: u32 = 0x0000_0020;
+/// A write to the WIM is in progress.
 pub const WIM_FLAG_WRITE_IN_PROGRESS: u32 = 0x0000_0040;
+/// Reparse-point fixup flag.
 pub const WIM_FLAG_RP_FIX: u32 = 0x0000_0080;
+/// XPRESS compression.
 pub const WIM_FLAG_COMPRESS_XPRESS: u32 = 0x0002_0000;
+/// LZX compression.
 pub const WIM_FLAG_COMPRESS_LZX: u32 = 0x0004_0000;
+/// LZMS compression.
 pub const WIM_FLAG_COMPRESS_LZMS: u32 = 0x0008_0000;
+/// XPRESS compression, second variant.
 pub const WIM_FLAG_COMPRESS_XPRESS_2: u32 = 0x0020_0000;
 
 /// Compression format of a WIM, from its header flags. This is the
@@ -134,9 +145,13 @@ pub fn compression_from_flags(flags: u32) -> WimCompression {
 
 /// Resource-header flags (`wimlib/resource.h`).
 pub const RESHDR_FLAG_FREE: u8 = 0x01;
+/// The resource is a metadata resource.
 pub const RESHDR_FLAG_METADATA: u8 = 0x02;
+/// The resource is stored compressed.
 pub const RESHDR_FLAG_COMPRESSED: u8 = 0x04;
+/// The resource spans WIM parts.
 pub const RESHDR_FLAG_SPANNED: u8 = 0x08;
+/// The resource is part of a solid (LZMS) resource.
 pub const RESHDR_FLAG_SOLID: u8 = 0x10;
 
 /// `uncompressed_size` value that marks a solid-resource entry
@@ -154,18 +169,23 @@ pub struct WimReshdr {
 }
 
 impl WimReshdr {
+    /// `true` when this resource holds WIM metadata.
     pub fn is_metadata(&self) -> bool {
         self.flags & RESHDR_FLAG_METADATA != 0
     }
+    /// `true` when the resource is stored compressed.
     pub fn is_compressed(&self) -> bool {
         self.flags & RESHDR_FLAG_COMPRESSED != 0
     }
+    /// `true` when the resource is part of a solid resource.
     pub fn is_solid(&self) -> bool {
         self.flags & RESHDR_FLAG_SOLID != 0
     }
+    /// `true` when this resource entry is free (unused).
     pub fn is_free(&self) -> bool {
         self.flags & RESHDR_FLAG_FREE != 0
     }
+    /// `true` when this entry is the solid-resource marker (`SOLID_RESOURCE_MAGIC_NUMBER`).
     pub fn is_solid_resource(&self) -> bool {
         self.uncompressed_size == SOLID_RESOURCE_MAGIC_NUMBER
     }
@@ -177,8 +197,8 @@ pub fn parse_reshdr(buf: &[u8]) -> Option<WimReshdr> {
         return None;
     }
     let mut size_in_wim = 0u64;
-    for i in 0..7 {
-        size_in_wim |= (buf[i] as u64) << (8 * i);
+    for (i, &byte) in buf.iter().enumerate().take(7) {
+        size_in_wim |= (byte as u64) << (8 * i);
     }
     Some(WimReshdr {
         size_in_wim,
@@ -212,12 +232,15 @@ impl WimFileHeader {
     pub fn compression(&self) -> WimCompression {
         compression_from_flags(self.flags)
     }
+    /// `true` when the WIM is split across several files.
     pub fn is_spanned(&self) -> bool {
         self.flags & WIM_FLAG_SPANNED != 0
     }
+    /// `true` when the WIM is read-only.
     pub fn is_readonly(&self) -> bool {
         self.flags & WIM_FLAG_READONLY != 0
     }
+    /// Header version as a `(major, minor)` pair.
     pub fn version_pair(&self) -> (u16, u16) {
         ((self.version >> 16) as u16, (self.version & 0xffff) as u16)
     }
@@ -289,8 +312,8 @@ impl HuffmanDecoder {
         }
         // Completeness check (wimlib `make_huffman_decode_table`).
         let mut remainder: i64 = 1;
-        for len in 1..=max_len {
-            remainder = (remainder << 1) - len_counts[len] as i64;
+        for &count in len_counts.iter().skip(1).take(max_len) {
+            remainder = (remainder << 1) - count as i64;
             if remainder < 0 {
                 return Err(WimError::BadHuffmanCode);
             }
@@ -345,7 +368,7 @@ impl HuffmanDecoder {
         bits.ensure(self.max_len as u32);
         let idx = bits.peek(self.max_len as u32) as usize;
         let entry = self.table[idx];
-        let len = (entry & 0xff) as u32;
+        let len = entry & 0xff;
         bits.remove(len);
         entry >> 8
     }
@@ -369,6 +392,7 @@ pub struct BitReader<'a> {
 }
 
 impl<'a> BitReader<'a> {
+    /// Create a bit reader over `data`.
     pub fn new(data: &'a [u8]) -> BitReader<'a> {
         BitReader {
             data,
@@ -404,6 +428,7 @@ impl<'a> BitReader<'a> {
     }
 
     #[inline]
+    /// Look at the next `num_bits` bits without consuming them.
     pub fn peek(&self, num_bits: u32) -> u32 {
         if num_bits == 0 {
             return 0;
@@ -412,12 +437,14 @@ impl<'a> BitReader<'a> {
     }
 
     #[inline]
+    /// Discard the next `num_bits` bits.
     pub fn remove(&mut self, num_bits: u32) {
         self.bitbuf <<= num_bits;
         self.bitsleft -= num_bits;
     }
 
     #[inline]
+    /// Read and consume the next `num_bits` bits.
     pub fn pop(&mut self, num_bits: u32) -> u32 {
         let bits = self.peek(num_bits);
         self.remove(num_bits);
@@ -425,6 +452,7 @@ impl<'a> BitReader<'a> {
     }
 
     #[inline]
+    /// Ensure bits are buffered, then read and consume the next `num_bits` bits.
     pub fn read(&mut self, num_bits: u32) -> u32 {
         self.ensure(num_bits);
         self.pop(num_bits)
@@ -440,6 +468,7 @@ impl<'a> BitReader<'a> {
         b
     }
 
+    /// Read the next little-endian `u16` (0 at end of input).
     pub fn read_u16(&mut self) -> u16 {
         if self.data.len() - self.next < 2 {
             return 0;
@@ -449,6 +478,7 @@ impl<'a> BitReader<'a> {
         v
     }
 
+    /// Read the next little-endian `u32` (0 at end of input).
     pub fn read_u32(&mut self) -> u32 {
         if self.data.len() - self.next < 4 {
             return 0;
@@ -634,6 +664,7 @@ pub struct LzxDecoder {
 }
 
 impl LzxDecoder {
+    /// Create an LZX decoder for blocks of up to `max_block_size` bytes; errors when the block size is out of range.
     pub fn new(max_block_size: usize) -> Result<LzxDecoder, WimError> {
         let window_order = lzx_get_window_order(max_block_size);
         if window_order == 0 {
@@ -643,8 +674,12 @@ impl LzxDecoder {
         }
         let num_main_syms = lzx_get_num_main_syms(window_order);
         let mut extra_minus = LZX_EXTRA_OFFSET_BITS;
-        for slot in LZX_MIN_ALIGNED_OFFSET_SLOT..LZX_MAX_OFFSET_SLOTS {
-            extra_minus[slot] -= LZX_NUM_ALIGNED_OFFSET_BITS as u8;
+        for slot in extra_minus
+            .iter_mut()
+            .skip(LZX_MIN_ALIGNED_OFFSET_SLOT)
+            .take(LZX_MAX_OFFSET_SLOTS - LZX_MIN_ALIGNED_OFFSET_SLOT)
+        {
+            *slot -= LZX_NUM_ALIGNED_OFFSET_BITS as u8;
         }
         Ok(LzxDecoder {
             window_order,
@@ -671,8 +706,8 @@ impl LzxDecoder {
         num_lens: usize,
     ) -> Result<(), WimError> {
         let mut precode_lens = [0u8; LZX_PRECODE_NUM_SYMBOLS];
-        for i in 0..LZX_PRECODE_NUM_SYMBOLS {
-            precode_lens[i] = bits.read(LZX_PRECODE_ELEMENT_SIZE) as u8;
+        for slot in precode_lens.iter_mut() {
+            *slot = bits.read(LZX_PRECODE_ELEMENT_SIZE) as u8;
         }
         let precode = HuffmanDecoder::build(&precode_lens, LZX_MAX_PRE_CODEWORD_LEN)?;
         let mut len_ptr = 0usize;
@@ -739,8 +774,8 @@ impl LzxDecoder {
         };
         match block_type {
             LZX_BLOCKTYPE_ALIGNED => {
-                for i in 0..LZX_ALIGNEDCODE_NUM_SYMBOLS {
-                    self.alignedcode_lens[i] = bits.read(LZX_ALIGNEDCODE_ELEMENT_SIZE) as u8;
+                for slot in self.alignedcode_lens.iter_mut() {
+                    *slot = bits.read(LZX_ALIGNEDCODE_ELEMENT_SIZE) as u8;
                 }
                 // Fall through to the verbatim header.
                 self.read_verbatim_header(bits)?;
@@ -1129,7 +1164,7 @@ fn lzms_build_tree(a: &mut [u32], sym_count: usize) {
     let mut e = 0usize;
     loop {
         let new_freq: u32;
-        if i + 1 <= last_idx && (b == e || (a[i + 1] & LZMS_FREQ_MASK) <= (a[b] & LZMS_FREQ_MASK)) {
+        if i < last_idx && (b == e || (a[i + 1] & LZMS_FREQ_MASK) <= (a[b] & LZMS_FREQ_MASK)) {
             // Two leaves.
             new_freq = (a[i] & LZMS_FREQ_MASK) + (a[i + 1] & LZMS_FREQ_MASK);
             i += 2;
@@ -1373,7 +1408,7 @@ impl HuffmanDecoder {
         bits.ensure(self.max_len as u32);
         let idx = bits.peek(self.max_len as u32) as usize;
         let entry = self.table[idx];
-        let len = (entry & 0xff) as u32;
+        let len = entry & 0xff;
         bits.remove(len);
         entry >> 8
     }
@@ -1547,7 +1582,7 @@ fn lzms_translate_if_needed(
 
 /// Decompress one LZMS chunk into `out` (already sized).
 pub fn lzms_decompress(compressed: &[u8], out: &mut [u8]) -> Result<(), WimError> {
-    if compressed.len() % 2 != 0 || compressed.len() < 4 {
+    if !compressed.len().is_multiple_of(2) || compressed.len() < 4 {
         return Err(WimError::BadCompressedData(
             "LZMS chunk must be even-sized and at least 4 bytes".to_string(),
         ));
@@ -1894,7 +1929,7 @@ fn chunk_layout(
             "invalid chunk size {chunk_size}"
         )));
     }
-    let num_chunks = ((uncompressed_size + chunk_size as u64 - 1) / chunk_size as u64) as usize;
+    let num_chunks = uncompressed_size.div_ceil(chunk_size as u64) as usize;
     if num_chunks == 0 {
         return Ok(ChunkLayout {
             chunks: Vec::new(),
@@ -2061,7 +2096,9 @@ fn decompress_chunk(
 
 /// Windows file attributes used by WIM dentries.
 pub const FILE_ATTRIBUTE_READONLY: u32 = 0x0000_0001;
+/// Windows file attribute: the entry is a directory.
 pub const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
+/// Windows file attribute: the entry is a reparse point.
 pub const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
 
 /// Reparse tag for symlinks (`IO_REPARSE_TAG_SYMLINK`).
@@ -2100,13 +2137,16 @@ pub struct WimDentry {
 }
 
 impl WimDentry {
+    /// `true` when the dentry is a directory.
     pub fn is_directory(&self) -> bool {
         self.attributes & FILE_ATTRIBUTE_DIRECTORY != 0
     }
+    /// `true` when the dentry is a symlink (reparse point with the symlink tag).
     pub fn is_symlink(&self) -> bool {
         self.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
             && self.reparse_tag == REPARSE_TAG_SYMLINK
     }
+    /// `true` when the dentry is a reparse point.
     pub fn is_reparse_point(&self) -> bool {
         self.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
     }
@@ -2126,7 +2166,9 @@ impl WimDentry {
 /// replacing unpaired surrogates like wimlib's UTF-16 handling.
 fn utf16le_to_string(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     String::from_utf16_lossy(&units)
@@ -2195,7 +2237,7 @@ fn parse_dentry(buf: &[u8], offset: usize) -> Result<(Option<WimDentry>, usize),
     let num_extra_streams = le16(&base[96..98]) as usize;
     let short_name_nbytes = le16(&base[98..100]) as usize;
     let name_nbytes = le16(&base[100..102]) as usize;
-    if short_name_nbytes % 2 != 0 || name_nbytes % 2 != 0 {
+    if !short_name_nbytes.is_multiple_of(2) || !name_nbytes.is_multiple_of(2) {
         return Err(WimError::BadMetadata("odd dentry name length".to_string()));
     }
     // Minimum length with both names (102 + names + NULs, padded).
@@ -2361,12 +2403,10 @@ fn parse_children(buf: &[u8], dir: &mut WimDentry, depth: usize) -> Result<(), W
         if dir.children.iter().any(|c| c.name == child.name) {
             continue;
         }
-        if child.subdir_offset != 0 {
-            if child.is_directory() {
-                parse_children(buf, &mut child, depth + 1)?;
-            }
-            // Children of a non-directory are ignored.
+        if child.subdir_offset != 0 && child.is_directory() {
+            parse_children(buf, &mut child, depth + 1)?;
         }
+        // Children of a non-directory are ignored.
         dir.children.push(child);
     }
 }
@@ -2423,6 +2463,17 @@ pub struct ApplyStats {
     pub symlinks: u64,
     pub hard_links: u64,
     pub bytes_written: u64,
+}
+
+/// Mutable state shared across the recursive `apply_dentry` walk:
+/// progress accounting, the total byte count, hard-link targets seen
+/// so far, and the progress callback.
+struct ApplyContext<'a> {
+    stats: &'a mut ApplyStats,
+    done: &'a mut u64,
+    total: u64,
+    hard_links: &'a mut HashMap<u64, PathBuf>,
+    progress: &'a mut dyn FnMut(u64, u64),
 }
 
 /// An open WIM file: header, blob table and XML data.
@@ -2483,14 +2534,17 @@ impl WimFile {
         Ok(wim)
     }
 
+    /// The parsed WIM file header.
     pub fn header(&self) -> &WimFileHeader {
         &self.header
     }
 
+    /// The lookup-table entries (blobs) of this WIM.
     pub fn blobs(&self) -> &[BlobEntry] {
         &self.blobs
     }
 
+    /// The decoded XML metadata document, if the WIM has one.
     pub fn xml_text(&self) -> Option<&str> {
         self.xml_text.as_deref()
     }
@@ -2708,15 +2762,14 @@ impl WimFile {
         let mut stats = ApplyStats::default();
         let mut done = 0u64;
         let mut hard_links: HashMap<u64, PathBuf> = HashMap::new();
-        self.apply_dentry(
-            &root,
-            dest,
-            &mut stats,
-            &mut done,
+        let mut ctx = ApplyContext {
+            stats: &mut stats,
+            done: &mut done,
             total,
-            &mut hard_links,
+            hard_links: &mut hard_links,
             progress,
-        )?;
+        };
+        self.apply_dentry(&root, dest, &mut ctx)?;
         Ok(stats)
     }
 
@@ -2724,28 +2777,24 @@ impl WimFile {
         &mut self,
         dentry: &WimDentry,
         path: &Path,
-        stats: &mut ApplyStats,
-        done: &mut u64,
-        total: u64,
-        hard_links: &mut HashMap<u64, PathBuf>,
-        progress: &mut dyn FnMut(u64, u64),
+        ctx: &mut ApplyContext<'_>,
     ) -> Result<(), WimError> {
         if dentry.is_directory() {
             fs::create_dir_all(path).map_err(io_err)?;
-            stats.directories += 1;
+            ctx.stats.directories += 1;
             for child in &dentry.children {
                 let child_path = path.join(&child.name);
-                self.apply_dentry(child, &child_path, stats, done, total, hard_links, progress)?;
+                self.apply_dentry(child, &child_path, &mut *ctx)?;
             }
             apply_times(path, dentry);
             return Ok(());
         }
         // Hard link: same group id seen before.
         if dentry.hard_link_group_id != 0 {
-            if let Some(first) = hard_links.get(&dentry.hard_link_group_id) {
+            if let Some(first) = ctx.hard_links.get(&dentry.hard_link_group_id) {
                 let first = first.clone();
                 fs::hard_link(&first, path).map_err(io_err)?;
-                stats.hard_links += 1;
+                ctx.stats.hard_links += 1;
                 apply_times(path, dentry);
                 return Ok(());
             }
@@ -2763,7 +2812,7 @@ impl WimFile {
                     "symlinks are not supported on this platform".to_string(),
                 ));
             }
-            stats.symlinks += 1;
+            ctx.stats.symlinks += 1;
             return Ok(());
         }
         // Regular file: stream the unnamed data stream to disk.
@@ -2771,15 +2820,22 @@ impl WimFile {
         if let Some(stream) = dentry.data_stream() {
             file_size = self.stream_blob_size(stream);
             let mut out = File::create(path).map_err(io_err)?;
-            self.write_stream_to(stream, &mut out, done, total, progress)?;
+            self.write_stream_to(
+                stream,
+                &mut out,
+                &mut *ctx.done,
+                ctx.total,
+                &mut *ctx.progress,
+            )?;
             drop(out);
         } else {
             File::create(path).map_err(io_err)?;
         }
-        stats.files += 1;
-        stats.bytes_written += file_size;
+        ctx.stats.files += 1;
+        ctx.stats.bytes_written += file_size;
         if dentry.hard_link_group_id != 0 {
-            hard_links.insert(dentry.hard_link_group_id, path.to_path_buf());
+            ctx.hard_links
+                .insert(dentry.hard_link_group_id, path.to_path_buf());
         }
         // Named streams.
         for stream in dentry.streams.iter().filter(|s| s.name.is_some()) {
@@ -3030,7 +3086,7 @@ mod tests {
                 _ => 0,
             }
         };
-        for pair in b.chunks_exact(2) {
+        for pair in b.as_chunks::<2>().0 {
             out.push((val(pair[0]) << 4) | val(pair[1]));
         }
         out
@@ -3177,15 +3233,14 @@ mod tests {
         // Pack bits MSB-first into 16-bit units like the forward
         // bitstream, then decode.
         let mut packed = Vec::new();
-        let mut chunks = bits.chunks_exact(16);
-        for c in &mut chunks {
+        let (chunks, rem) = bits.as_chunks::<16>();
+        for c in chunks {
             let mut v = 0u16;
             for &b in c {
                 v = (v << 1) | b as u16;
             }
             packed.extend_from_slice(&v.to_le_bytes());
         }
-        let rem = chunks.remainder();
         if !rem.is_empty() {
             let mut v = 0u16;
             for &b in rem {
@@ -3267,8 +3322,8 @@ mod tests {
 
     fn reshdr_bytes(size_in_wim: u64, flags: u8, offset: u64, uncompressed_size: u64) -> [u8; 24] {
         let mut b = [0u8; 24];
-        for i in 0..7 {
-            b[i] = ((size_in_wim >> (8 * i)) & 0xff) as u8;
+        for (i, slot) in b.iter_mut().enumerate().take(7) {
+            *slot = ((size_in_wim >> (8 * i)) & 0xff) as u8;
         }
         b[7] = flags;
         b[8..16].copy_from_slice(&offset.to_le_bytes());

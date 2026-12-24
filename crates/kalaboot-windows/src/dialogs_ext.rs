@@ -27,10 +27,12 @@ use kalaboot_core::speed::{SpeedResult, SpeedTestPhase, SpeedTestUiState};
 /// KalaBoot home page (Rufus equivalent: `RUFUS_URL`, `https://rufus.ie`).
 pub const KALABOOT_URL: &str = "https://kalaboot.org";
 /// Rufus update/FIDO version file (Rufus `RUFUS_URL "/Fido.ver"`).
+#[cfg(windows)]
 pub const RUFUS_FIDO_VER_URL: &str = "https://rufus.ie/Fido.ver";
 /// FIDO script must come from this prefix (Rufus `CheckForFidoThread`).
 pub const FIDO_URL_PREFIX: &str = "https://github.com/pbatard/Fido";
 /// Rufus `FIDO_VERSION` (`rufus.h`).
+#[cfg(windows)]
 pub const FIDO_VERSION: &str = "z1";
 
 /// About-box data. Rufus `AboutCallback` (`stdlg.c`) fills its dialog from
@@ -312,6 +314,7 @@ impl BootCheck {
         }
     }
 
+    /// Decode a raw `WPARAM` value from Rufus into a `BootCheck` (anything unknown means Cancel).
     pub fn from_raw(v: i32) -> BootCheck {
         match v {
             0 => BootCheck::Proceed,
@@ -371,12 +374,15 @@ pub fn wintogo_fs_ok(fs: &str) -> bool {
 
 /// `WM_APP + 20` — FIDO check finished; `WPARAM` is a
 /// `Box<FidoCheckOutcome>` (see `take_fido_outcome`).
+#[cfg(windows)]
 pub const WM_APP_FIDO_READY: u32 = 0x8000 + 20;
 /// `WM_APP + 21` — update check finished; `WPARAM` is a
 /// `Box<UpdateCheckOutcome>` (see `take_update_outcome`).
+#[cfg(windows)]
 pub const WM_APP_UPDATE_CHECKED: u32 = 0x8000 + 21;
 /// `WM_APP + 22` — BootCheck finished; `WPARAM` is a
 /// `Box<BootCheckOutcome>` (see `take_boot_check_outcome`).
+#[cfg(windows)]
 pub const WM_APP_BOOTCHECK: u32 = 0x8000 + 22;
 /// `WM_APP + 23` — ISO download progress; `WPARAM` is a
 /// `Box<DownloadProgress>` (see `take_download_progress`).
@@ -402,7 +408,8 @@ pub const WM_APP_SPEED_TEST_DONE: u32 = 0x8000 + 27;
 /// the `SelectionDialog` parameters). Pure data so the dialog itself
 /// (`dialogs::show_selection`) stays in `dialogs.rs` while the
 /// decision code (BootCheck, Win-To-Go) lives here.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg(windows)]
 pub struct SelectionOptions {
     /// Dialog title.
     pub title: String,
@@ -430,27 +437,10 @@ pub struct SelectionOptions {
     pub icon_warning: bool,
 }
 
-impl Default for SelectionOptions {
-    fn default() -> Self {
-        SelectionOptions {
-            title: String::new(),
-            message: String::new(),
-            choices: Vec::new(),
-            multi_select: false,
-            default_selected: Vec::new(),
-            show_username: false,
-            username: String::new(),
-            show_editions: false,
-            editions: Vec::new(),
-            edition_selected: 0,
-            icon_warning: false,
-        }
-    }
-}
-
 /// What a selection dialog returns. `cancelled` is `true` when the
 /// user closed the dialog without choosing (Rufus returns `-1`).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(windows)]
 pub struct SelectionResult {
     /// Bitmask of selected choices (see [`selection_bitmask`]).
     pub mask: u32,
@@ -462,7 +452,9 @@ pub struct SelectionResult {
     pub cancelled: bool,
 }
 
+#[cfg(windows)]
 impl SelectionResult {
+    /// Build a cancelled selection: no mask, no username, edition index -1.
     pub fn cancelled() -> SelectionResult {
         SelectionResult {
             mask: 0,
@@ -480,6 +472,7 @@ impl SelectionResult {
 /// What the FIDO background check found. Posted to the main window
 /// as `WM_APP_FIDO_READY`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg(windows)]
 pub struct FidoCheckOutcome {
     /// A downloadable FIDO script URL was found (the SELECT button
     /// becomes a split button).
@@ -494,6 +487,7 @@ pub struct FidoCheckOutcome {
 /// Update-check outcome. Posted to the main window as
 /// `WM_APP_UPDATE_CHECKED`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(windows)]
 pub enum UpdateCheckOutcome {
     /// No newer version on the server.
     UpToDate,
@@ -509,6 +503,7 @@ pub enum UpdateCheckOutcome {
 
 /// Bootloader family the ISO needs (Rufus `img_report` / `boot_type`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(windows)]
 pub enum BootType {
     /// Plain image write (ISO mode or DD).
     Image,
@@ -532,6 +527,7 @@ pub enum BootType {
 /// the current `AppState`; the worker thread runs the decision chain
 /// and posts a [`BootCheckOutcome`].
 #[derive(Debug, Clone)]
+#[cfg(windows)]
 pub struct BootCheckInput {
     /// Main-window handle (parent for prompts, target for the result).
     pub parent: usize,
@@ -608,6 +604,7 @@ pub struct BootCheckInput {
 /// What the BootCheck thread decided. Posted to the main window as
 /// `WM_APP_BOOTCHECK`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(windows)]
 pub struct BootCheckOutcome {
     pub result: BootCheck,
     /// Write as a raw DD image (ISOHybrid choice).
@@ -621,17 +618,9 @@ pub struct BootCheckOutcome {
     pub wintogo_index: i32,
 }
 
+#[cfg(windows)]
 impl BootCheckOutcome {
-    pub fn cancelled() -> BootCheckOutcome {
-        BootCheckOutcome {
-            result: BootCheck::Cancel,
-            write_as_image: false,
-            write_as_esp: false,
-            unattend_flags: 0,
-            wintogo_index: -1,
-        }
-    }
-
+    /// Build a proceed outcome with no extra options selected.
     pub fn proceed() -> BootCheckOutcome {
         BootCheckOutcome {
             result: BootCheck::Proceed,
@@ -702,10 +691,12 @@ impl DownloadProgress {
         }
     }
 
+    /// Bytes still to download (`total - downloaded`, saturating).
     pub fn remaining_bytes(&self) -> u64 {
         self.total_bytes.saturating_sub(self.downloaded_bytes)
     }
 
+    /// Estimated seconds left at the current download rate, if known.
     pub fn eta_secs(&self) -> Option<u64> {
         if self.bytes_per_sec > 0.0 && self.remaining_bytes() > 0 {
             Some((self.remaining_bytes() as f64 / self.bytes_per_sec).ceil() as u64)
@@ -754,6 +745,7 @@ pub enum DownloadOutcome {
 }
 
 impl DownloadOutcome {
+    /// `true` when the download completed.
     pub fn is_success(&self) -> bool {
         matches!(self, DownloadOutcome::Completed { .. })
     }
@@ -778,22 +770,29 @@ pub enum FidoPhase {
     /// Downloading the FIDO PowerShell script.
     DownloadingScript,
     /// The script is running (user picks a Windows version there).
+    #[cfg(windows)]
     RunningScript,
     /// Script launched; waiting for the ISO choice on its pipe.
+    #[cfg(windows)]
     WaitingForIsoChoice,
     /// Script launched successfully.
+    #[cfg(windows)]
     Done,
     /// The flow failed; `FidoProgress::detail` is the error.
     Failed,
 }
 
 impl FidoPhase {
+    /// Short status text for this FIDO phase, shown in the UI.
     pub fn label(self) -> &'static str {
         match self {
             FidoPhase::Checking => "Checking for FIDO…",
             FidoPhase::DownloadingScript => "Downloading FIDO script…",
+            #[cfg(windows)]
             FidoPhase::RunningScript => "Running FIDO — choose a Windows version…",
+            #[cfg(windows)]
             FidoPhase::WaitingForIsoChoice => "Waiting for ISO selection…",
+            #[cfg(windows)]
             FidoPhase::Done => "FIDO finished",
             FidoPhase::Failed => "FIDO failed",
         }
@@ -810,6 +809,7 @@ pub struct FidoProgress {
 }
 
 impl FidoProgress {
+    /// One-line status text: the phase label plus its detail, when any.
     pub fn display_text(&self) -> String {
         if self.detail.is_empty() {
             self.phase.label().to_string()
@@ -837,6 +837,7 @@ pub struct SpeedTestDoneMsg {
 }
 
 impl SpeedTestDoneMsg {
+    /// `true` when the speed test produced a result (no error).
     pub fn is_success(&self) -> bool {
         self.result.is_some()
     }
@@ -865,6 +866,7 @@ pub fn speed_test_progress_text(state: &SpeedTestUiState) -> String {
 
 /// One choice in a Rufus selection dialog (`selection_dialog_options_t`).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(windows)]
 pub struct SelectionChoice {
     pub label: String,
     pub enabled: bool,
@@ -896,11 +898,13 @@ pub fn selection_single_index(mask: u32) -> i32 {
 /// Local error type for the `#[cfg(windows)]` items (see `darkmode_ext.rs`
 /// for why this is a local stand-in for `KalabootError`).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(windows)]
 pub enum DialogsExtError {
     Unsupported(&'static str),
     Win32(u32),
 }
 
+#[cfg(windows)]
 impl std::fmt::Display for DialogsExtError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -910,6 +914,7 @@ impl std::fmt::Display for DialogsExtError {
     }
 }
 
+#[cfg(windows)]
 impl std::error::Error for DialogsExtError {}
 
 #[cfg(windows)]
@@ -1022,12 +1027,7 @@ mod win32_impl {
     fn post_boxed<T>(hwnd: HWND, msg: u32, payload: T) {
         let boxed = Box::new(payload);
         unsafe {
-            let _ = PostMessageW(
-                hwnd,
-                msg,
-                WPARAM(Box::into_raw(boxed) as usize),
-                LPARAM(0),
-            );
+            let _ = PostMessageW(hwnd, msg, WPARAM(Box::into_raw(boxed) as usize), LPARAM(0));
         }
     }
 
@@ -1731,11 +1731,7 @@ mod win32_impl {
         std::thread::spawn(move || {
             let hwnd = HWND(main as *mut c_void);
             let post_phase = |phase: FidoPhase, detail: String| {
-                post_boxed(
-                    hwnd,
-                    WM_APP_FIDO_PROGRESS,
-                    FidoProgress { phase, detail },
-                );
+                post_boxed(hwnd, WM_APP_FIDO_PROGRESS, FidoProgress { phase, detail });
             };
             post_phase(FidoPhase::Checking, String::new());
             if !fido_url_is_valid(&fido_url) {
@@ -2384,7 +2380,11 @@ mod tests {
         assert_eq!(p.remaining_bytes(), 50);
         assert_eq!(p.eta_secs(), Some(5));
         assert!(p.display_text().contains("50%"), "{}", p.display_text());
-        assert!(p.display_text().contains("ETA 00:05"), "{}", p.display_text());
+        assert!(
+            p.display_text().contains("ETA 00:05"),
+            "{}",
+            p.display_text()
+        );
         let done = DownloadProgress {
             downloaded_bytes: 100,
             total_bytes: 100,

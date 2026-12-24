@@ -16722,7 +16722,7 @@ mod tests {
         assert_eq!(lookup("bn", "IDS_DEVICE_TXT"), Some("ডিভাইস"));
         assert_eq!(lookup("bn", "IDC_START"), Some("শুরু"));
         // Key Bengali does not cover -> English fallback (Rufus default table).
-        assert_eq!(lookup("bn", "MSG_003").unwrap().contains("DESTROYED"), true);
+        assert!(lookup("bn", "MSG_003").unwrap().contains("DESTROYED"));
         assert!(
             locale_from_code("bn").is_none(),
             "bn is KalaBoot-only, not Rufus"

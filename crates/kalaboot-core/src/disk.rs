@@ -312,10 +312,12 @@ mod imp {
     use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
     use windows::Win32::System::IO::DeviceIoControl;
 
+    /// Windows implementation: the `\\.\PhysicalDriveN` device path for a disk.
     pub fn device_path(disk: &Disk) -> PathBuf {
         PathBuf::from(format!(r"\\.\PhysicalDrive{}", disk.index))
     }
 
+    /// Windows implementation: enumerate `PhysicalDrive0..63` via the volume/disk IOCTLs.
     pub fn list_disks() -> Vec<Disk> {
         let mut disks = Vec::new();
         let system_disk = system_disk_number();

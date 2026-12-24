@@ -28,6 +28,26 @@
       "sha256": "6d4e9dd31bfba84763495db2394739d782e1ab3c7efbc37b6deadc9a732573d8"
     },
     {
+      "file": "truncated-after-pvd.iso",
+      "bytes": 34816,
+      "sha256": "344baa14e0a9ad4025775c3b95689fc5ae1ffb85183874ce5b115b83d19e4a68"
+    },
+    {
+      "file": "no-boot-catalog.iso",
+      "bytes": 53248,
+      "sha256": "ce732d1f6cf934e322032cfadbdbef2cbac0f5413a66e2e85da9b8ad25589b3e"
+    },
+    {
+      "file": "gpt-overlap.img",
+      "bytes": 262144,
+      "sha256": "42a235cb70d2901c2309c2e5dbf33519ad9108290e4000c845050268b15257ab"
+    },
+    {
+      "file": "zip-oversized-header.zip",
+      "bytes": 121,
+      "sha256": "3b813d90f319ba9a35fbe4d8dc902c7c01e6110c214b1f9e072b2f53a42c9a6d"
+    },
+    {
       "file": "blank-1m.img",
       "bytes": 1048576,
       "sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"

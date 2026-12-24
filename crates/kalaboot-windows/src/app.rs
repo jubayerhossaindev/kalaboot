@@ -66,8 +66,8 @@ use crate::dialogs_ext::{
 use crate::i18n::{t, t1, Lang};
 use crate::state::{
     format_size_gb, join_workers_timeout, status_line_lang, AppState, Checksums, ClusterSize,
-    DiskView, FileSystem, PartitionScheme, Status, TargetSystem, WorkerKind, WorkerRegistry,
-    WriteMode,
+    DiskView, FileSystem, PartitionScheme, Status, StatusLineInput, TargetSystem, WorkerKind,
+    WorkerRegistry, WriteMode,
 };
 use crate::theme::{
     colorref, Theme, ThemeMode, KB_DANGER, KB_DISABLED, KB_GREEN, KB_GREEN_PRESSED, KB_ON_GREEN,
@@ -1494,16 +1494,16 @@ fn update_ui() {
     let _ = crate::taskbar::win::set_progress_percent(hwnd, tb_state, tb_percent);
     set_text(
         hd_status,
-        &status_line_lang(
-            ui_lang(),
-            &current_file,
+        &status_line_lang(StatusLineInput {
+            lang: ui_lang(),
+            current_file: &current_file,
             current_file_size,
             percent,
             bytes_per_sec,
             eta_secs,
             device_count,
             elapsed_secs,
-        ),
+        }),
     );
     if need_layout {
         layout_dynamic();
@@ -3216,6 +3216,7 @@ fn save_current_placement(hwnd: HWND) {
 // Entry point
 // ---------------------------------------------------------------------------
 
+/// Application entry point: install the panic hook, start logging, build the main window and run the message loop; returns the process exit code.
 pub fn run() -> i32 {
     // First thing: make every later failure visible. Without the
     // panic hook + log + message boxes, a startup failure kills this

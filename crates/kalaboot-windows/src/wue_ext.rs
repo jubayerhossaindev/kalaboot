@@ -31,36 +31,55 @@
 // Flags — Rufus `rufus.h` "Windows User Experience flags and masks".
 // ---------------------------------------------------------------------------
 
+/// Bypass the Secure Boot / TPM 2.0 / 4 GiB RAM requirement checks.
 pub const UNATTEND_SECUREBOOT_TPM_MINRAM: u32 = 0x00001;
+/// Skip the Microsoft-account requirement (local account allowed).
 pub const UNATTEND_NO_ONLINE_ACCOUNT: u32 = 0x00004;
+/// Disable data collection during OOBE.
 pub const UNATTEND_NO_DATA_COLLECTION: u32 = 0x00008;
+/// Keep internal drives offline during setup.
 pub const UNATTEND_OFFLINE_INTERNAL_DRIVES: u32 = 0x00010;
+/// Duplicate the install locale into OOBE.
 pub const UNATTEND_DUPLICATE_LOCALE: u32 = 0x00020;
+/// Pre-create the local user account.
 pub const UNATTEND_SET_USER: u32 = 0x00040;
+/// Disable automatic BitLocker device encryption.
 pub const UNATTEND_DISABLE_BITLOCKER: u32 = 0x00080;
+/// Force Windows S Mode.
 pub const UNATTEND_FORCE_S_MODE: u32 = 0x00100;
+/// Use the MS 2023 bootloaders.
+#[cfg(windows)]
 pub const UNATTEND_USE_MS2023_BOOTLOADERS: u32 = 0x00200;
+/// Apply the SKU policy.
 pub const UNATTEND_APPLY_SKUSIPOLICY: u32 = 0x00400;
+/// Silent (unattended) install.
 pub const UNATTEND_SILENT_INSTALL: u32 = 0x00800;
+/// Quality-of-life enhancements.
 pub const UNATTEND_QOL_ENHANCEMENTS: u32 = 0x01000;
+/// Mask of all `UNATTEND_*` flag bits.
 pub const UNATTEND_FULL_MASK: u32 = 0x01FFF;
-/// Mask of values Rufus persists in settings.
-pub const UNATTEND_DEFAULT_MASK: u32 = 0x016FF;
 /// Special flag for Windows To Go (not part of the XML flags).
+#[cfg(windows)]
 pub const UNATTEND_WINDOWS_TO_GO: u32 = 0x10000;
 
+/// Flags applied in the WindowsPE setup pass.
 pub const UNATTEND_WINPE_SETUP_MASK: u32 = UNATTEND_SECUREBOOT_TPM_MINRAM | UNATTEND_SILENT_INSTALL;
+/// Flags applied in the specialize pass (deployment).
 pub const UNATTEND_SPECIALIZE_DEPLOYMENT_MASK: u32 =
     UNATTEND_NO_ONLINE_ACCOUNT | UNATTEND_QOL_ENHANCEMENTS;
+/// Flags applied in the OOBE shell-setup pass.
 pub const UNATTEND_OOBE_SHELL_SETUP_MASK: u32 = UNATTEND_NO_DATA_COLLECTION
     | UNATTEND_SET_USER
     | UNATTEND_DUPLICATE_LOCALE
     | UNATTEND_SILENT_INSTALL;
+/// Flags applied in the OOBE international pass.
 pub const UNATTEND_OOBE_INTERNATIONAL_MASK: u32 = UNATTEND_DUPLICATE_LOCALE;
+/// All flags applied during OOBE.
 pub const UNATTEND_OOBE_MASK: u32 = UNATTEND_OOBE_SHELL_SETUP_MASK
     | UNATTEND_OOBE_INTERNATIONAL_MASK
     | UNATTEND_DISABLE_BITLOCKER
     | UNATTEND_SILENT_INSTALL;
+/// Flags applied in the offline-servicing pass.
 pub const UNATTEND_OFFLINE_SERVICING_MASK: u32 =
     UNATTEND_OFFLINE_INTERNAL_DRIVES | UNATTEND_FORCE_S_MODE;
 /// The default WUE selection Rufus ships with.
@@ -100,19 +119,15 @@ pub const UNALLOWED_ACCOUNT_NAMES: [&str; 15] = [
 /// (`xml_arch_names[]` in Rufus `CreateUnattendXml`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnattendArch {
-    X86,
     Amd64,
-    Arm,
     Arm64,
 }
 
 impl UnattendArch {
-    /// `xml_arch_names[]`: `"x86"`, `"amd64"`, `"arm"`, `"arm64"`.
+    /// `xml_arch_names[]`: `"amd64"`, `"arm64"`.
     pub const fn xml_name(self) -> &'static str {
         match self {
-            UnattendArch::X86 => "x86",
             UnattendArch::Amd64 => "amd64",
-            UnattendArch::Arm => "arm",
             UnattendArch::Arm64 => "arm64",
         }
     }
@@ -120,9 +135,7 @@ impl UnattendArch {
     /// Rufus `ARCH_*` numbering (`CreateUnattendXml` takes 1-based arch).
     pub const fn index(self) -> u32 {
         match self {
-            UnattendArch::X86 => 1,
             UnattendArch::Amd64 => 2,
-            UnattendArch::Arm => 3,
             UnattendArch::Arm64 => 4,
         }
     }
@@ -859,6 +872,7 @@ pub struct WinPePlan {
     pub insert_setup_source_device: bool,
 }
 
+/// Build the WinPE setup plan for a drive: loader/SIF directories and whether `setupldr.bin` needs patching.
 pub fn winpe_plan(drive_letter: char, kind: WinPeKind) -> WinPePlan {
     let _ = drive_letter;
     let (loader_dir, sif_dir) = winpe_basedir(kind);
@@ -971,11 +985,13 @@ pub fn read_wim_xml(data: &[u8]) -> Option<String> {
         v
     }
     fn utf16le(bytes: &[u8]) -> Option<String> {
-        if bytes.len() % 2 != 0 {
+        if !bytes.len().is_multiple_of(2) {
             return None;
         }
         let units: Vec<u16> = bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         let text = String::from_utf16(&units).ok()?;
@@ -1002,14 +1018,14 @@ pub fn read_wim_xml(data: &[u8]) -> Option<String> {
     let hay = &data[..window];
     let mut start = None;
     for i in 0..=hay.len().saturating_sub(start_needle.len()) {
-        if &hay[i..i + start_needle.len()] == start_needle {
+        if hay[i..i + start_needle.len()] == start_needle {
             start = Some(i);
             break;
         }
     }
     let start = start?;
     for i in start..=hay.len().saturating_sub(end_needle.len()) {
-        if &hay[i..i + end_needle.len()] == end_needle {
+        if hay[i..i + end_needle.len()] == end_needle {
             return utf16le(&hay[start..i + end_needle.len()]);
         }
     }
@@ -1029,11 +1045,13 @@ pub fn read_wim_xml_file(path: &std::path::Path) -> std::io::Result<Option<Strin
 
 /// Local error type for the `#[cfg(windows)]` stubs (see `darkmode_ext.rs`).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(windows)]
 pub enum WueError {
     Unsupported(&'static str),
     Win32(u32),
 }
 
+#[cfg(windows)]
 impl std::fmt::Display for WueError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -1043,6 +1061,7 @@ impl std::fmt::Display for WueError {
     }
 }
 
+#[cfg(windows)]
 impl std::error::Error for WueError {}
 
 #[cfg(windows)]

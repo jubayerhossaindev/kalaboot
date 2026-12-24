@@ -275,8 +275,13 @@ fn read_dir_entries(
         let name_len = rec[32] as usize;
         if name_len > 0 && 33 + name_len <= rec.len() {
             let raw_name = &rec[33..33 + name_len];
-            // Skip "." (0x00) and ".." (0x01) entries.
-            if !(name_len == 1 && (raw_name[0] == 0x00 || raw_name[0] == 0x01)) {
+            // Skip "." (0x00) and ".." (0x01) entries, and any entry
+            // whose name contains a NUL byte: a NUL can never occur
+            // in a real ISO 9660 name, and yielding it would hand
+            // callers a path that cannot name a file on any OS.
+            if !(name_len == 1 && (raw_name[0] == 0x00 || raw_name[0] == 0x01))
+                && !raw_name.contains(&0)
+            {
                 entries.push(DirEntry {
                     name: iso_name(raw_name),
                     extent: entry_extent,

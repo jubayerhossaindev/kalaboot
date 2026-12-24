@@ -15,8 +15,8 @@
 //! * FAT32: `BR_FAT32_0X0` at 0x00, label at 0x47, `BR_FAT32_0X52` at 0x52,
 //!   `BR_FAT32_0X3F0` at 0x3F0 (FreeDOS: `BR_FAT32FD_*`; NT: `BR_FAT32NT_*`
 //!   + `BR_FAT32NT_0X1800` at 0x1800; PE: `BR_FAT32PE_*` + 0x1800;
-//!   ReactOS: `BR_FAT32ROS_*` + `BR_FAT32ROS_0X1C00` at 0x1C00;
-//!   KolibriOS: `BR_FAT32KOS_0X52` only).
+//!     ReactOS: `BR_FAT32ROS_*` + `BR_FAT32ROS_0X1C00` at 0x1C00;
+//!     KolibriOS: `BR_FAT32KOS_0X52` only).
 //! * NTFS: `BR_NTFS_0X0` at 0x00, `BR_NTFS_0X54` at 0x54.
 
 /// ms-sys `br_fat16_0x0` boot-code table (11 bytes), byte-for-byte from Rufus `ms-sys/inc/br_fat16_0x0.h` (GPLv2+).

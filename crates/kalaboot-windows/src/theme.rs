@@ -89,6 +89,7 @@ impl ThemeMode {
         }
     }
 
+    /// UI label for the theme mode (`"System"`, `"Black"`, `"White"`).
     pub fn label(self) -> &'static str {
         match self {
             ThemeMode::System => "System",
@@ -122,6 +123,7 @@ pub struct Theme {
 }
 
 impl Theme {
+    /// The resolved KalaBoot black theme (dark background, white text and crow logo).
     pub fn black() -> Theme {
         Theme {
             dark: true,
@@ -137,6 +139,7 @@ impl Theme {
         }
     }
 
+    /// The resolved KalaBoot white theme (light background, dark text and crow logo).
     pub fn white() -> Theme {
         Theme {
             dark: false,

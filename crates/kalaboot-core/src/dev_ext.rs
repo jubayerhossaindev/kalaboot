@@ -235,7 +235,7 @@ pub fn is_removable_policy(policy: u32) -> bool {
 }
 
 /// Upper-case a string in place, ASCII only (Rufus `ToUpper`).
-pub fn to_upper_ascii(s: &mut String) {
+pub fn to_upper_ascii(s: &mut str) {
     s.make_ascii_uppercase();
 }
 
@@ -666,6 +666,7 @@ pub mod win {
         Ok(())
     }
 
+    /// Windows implementation of device cycling (Rufus `CycleDevice`): disable then re-enable the device via SetupDi, so the OS re-enumerates it.
     pub fn cycle_device_impl(device_instance_id: &str) -> Result<()> {
         let hdevinfo = unsafe {
             SetupDiGetClassDevsA(
@@ -736,6 +737,7 @@ pub mod win {
     /// (Rufus `CyclePort` static `LastReset`).
     static LAST_RESET_MS: AtomicU64 = AtomicU64::new(0);
 
+    /// Windows implementation of hub-port cycling (Rufus `CyclePort`): reset the hub port, throttled to at most once every 10 seconds.
     pub fn cycle_port_impl(hub_path: &str, port: u32) -> Result<()> {
         let now = unsafe { GetTickCount64() };
         let last = LAST_RESET_MS.load(Ordering::Relaxed);
@@ -767,6 +769,7 @@ pub mod win {
         Ok(())
     }
 
+    /// Windows implementation: read USB speed, VID/PID and hub port for a device via SetupAPI and its BOS descriptor.
     pub fn get_usb_properties_impl(hub_path: &str, device_id: &str) -> Result<UsbDeviceProps> {
         // `CM_Locate_DevNodeA` + `CM_DRP_ADDRESS` → hub port.
         let id_ansi = to_ansi(device_id);
@@ -950,6 +953,7 @@ pub mod win {
         max_bps_from_bos(&bos)
     }
 
+    /// Windows implementation: find the first inserted optical disc and read its ISO9660 volume label.
     pub fn get_optical_media_impl() -> Result<Option<OpticalMedia>> {
         let hdevinfo = unsafe {
             SetupDiGetClassDevsA(
@@ -1083,12 +1087,13 @@ pub mod win {
 }
 
 #[cfg(not(windows))]
-pub mod win {
-    //! The `win` module exists on every platform so the public
-    //! functions above can name it; on non-Windows targets the
-    //! platform gates return `NotSupported` before any of these
-    //! are called.
-}
+/// Non-Windows stub of the `win` module: the public functions above return `NotSupported` before any of these are called.
+///
+/// The `win` module exists on every platform so the public
+/// functions above can name it; on non-Windows targets the
+/// platform gates return `NotSupported` before any of these
+/// are called.
+pub mod win {}
 
 #[cfg(test)]
 mod tests {

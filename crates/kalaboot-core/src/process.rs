@@ -225,6 +225,7 @@ pub struct ProcessSearchState {
 }
 
 impl ProcessSearchState {
+    /// Create an idle search state: not running, watching no device.
     pub fn new() -> Self {
         ProcessSearchState {
             running: false,
@@ -702,55 +703,56 @@ mod tests {
             "STATUS_ACCESS_DENIED"
         );
         assert_eq!(nt_status_error(0xDEAD_BEEF), "STATUS_UNKNOWN");
-        #[test]
-        fn terminate_process_guards_and_real_kill() {
-            // Protected PIDs are always refused, on every platform.
-            assert!(terminate_process(0).is_err());
-            assert!(terminate_process(1).is_err());
-            assert!(terminate_process(4).is_err());
-            assert!(terminate_process(std::process::id()).is_err());
-            // A nonexistent PID is an error, never a success.
-            assert!(terminate_process(999_999).is_err());
-            // Real kill: spawn a sleeper and terminate it.
-            #[cfg(unix)]
-            {
-                use std::process::Command;
-                let mut child = Command::new("sleep").arg("30").spawn().unwrap();
-                let pid = child.id();
-                assert!(is_process_running(
-                    &[ProcessRecord {
-                        pid,
-                        ppid: std::process::id(),
-                        name: "sleep".into(),
-                        command_line: None,
-                    }],
-                    pid as u64
-                ));
-                terminate_process(pid).unwrap();
-                let status = child.wait().unwrap();
-                assert!(!status.success()); // killed by a signal
-            }
-        }
+    }
 
-        #[test]
-        fn find_processes_using_path_proc_scan() {
-            // Hold a temp file open in this process; the /proc scan must
-            // find our own PID for it.
-            #[cfg(unix)]
-            {
-                let path = std::env::temp_dir().join("kalaboot-proc-test.txt");
-                let _held = std::fs::File::create(&path).unwrap();
-                let found = find_processes_using_path(path.to_str().unwrap());
-                assert!(
-                    found.iter().any(|p| p.pid == std::process::id()),
-                    "own pid should hold {path:?}, found {found:?}"
-                );
-                let none = find_processes_using_path("/nonexistent/kalaboot-path-xyz");
-                assert!(none.is_empty());
-                std::fs::remove_file(&path).unwrap();
-            }
-            // Privilege enabling is a no-op list off Windows.
-            let _ = enable_privileges();
+    #[test]
+    fn terminate_process_guards_and_real_kill() {
+        // Protected PIDs are always refused, on every platform.
+        assert!(terminate_process(0).is_err());
+        assert!(terminate_process(1).is_err());
+        assert!(terminate_process(4).is_err());
+        assert!(terminate_process(std::process::id()).is_err());
+        // A nonexistent PID is an error, never a success.
+        assert!(terminate_process(999_999).is_err());
+        // Real kill: spawn a sleeper and terminate it.
+        #[cfg(unix)]
+        {
+            use std::process::Command;
+            let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+            let pid = child.id();
+            assert!(is_process_running(
+                &[ProcessRecord {
+                    pid,
+                    ppid: std::process::id(),
+                    name: "sleep".into(),
+                    command_line: None,
+                }],
+                pid as u64
+            ));
+            terminate_process(pid).unwrap();
+            let status = child.wait().unwrap();
+            assert!(!status.success()); // killed by a signal
         }
+    }
+
+    #[test]
+    fn find_processes_using_path_proc_scan() {
+        // Hold a temp file open in this process; the /proc scan must
+        // find our own PID for it.
+        #[cfg(unix)]
+        {
+            let path = std::env::temp_dir().join("kalaboot-proc-test.txt");
+            let _held = std::fs::File::create(&path).unwrap();
+            let found = find_processes_using_path(path.to_str().unwrap());
+            assert!(
+                found.iter().any(|p| p.pid == std::process::id()),
+                "own pid should hold {path:?}, found {found:?}"
+            );
+            let none = find_processes_using_path("/nonexistent/kalaboot-path-xyz");
+            assert!(none.is_empty());
+            std::fs::remove_file(&path).unwrap();
+        }
+        // Privilege enabling is a no-op list off Windows.
+        let _ = enable_privileges();
     }
 }

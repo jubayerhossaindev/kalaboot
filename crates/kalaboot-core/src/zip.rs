@@ -44,6 +44,7 @@ pub const MAX_ZIP_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_ZIP_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// Errors from ZIP parsing and extraction.
 pub enum ZipError {
     Io(String),
     NotAZip,
@@ -163,7 +164,13 @@ pub fn parse_zip_central_directory(data: &[u8]) -> Result<Vec<ZipEntry>, ZipErro
     let mut entries = Vec::with_capacity(total);
     let mut off = cd_offset;
     for _ in 0..total {
-        if off + 46 > data.len() || le_u32(&data[off..off + 4]) != SIG_CENTRAL_DIRECTORY {
+        // All offset arithmetic here is checked: a lying central
+        // directory (huge name/extra/comment lengths, or an offset
+        // near `usize::MAX`) must yield `Truncated`, never an
+        // arithmetic-overflow panic.
+        if off.checked_add(46).is_none_or(|end| end > data.len())
+            || le_u32(&data[off..off + 4]) != SIG_CENTRAL_DIRECTORY
+        {
             return Err(ZipError::Truncated);
         }
         let method = le_u16(&data[off + 10..off + 12]);
@@ -175,7 +182,7 @@ pub fn parse_zip_central_directory(data: &[u8]) -> Result<Vec<ZipEntry>, ZipErro
         let comment_len = le_u16(&data[off + 32..off + 34]) as usize;
         let local_off = le_u32(&data[off + 42..off + 46]) as u64;
         let name_start = off + 46;
-        let name_end = name_start + name_len;
+        let name_end = name_start.saturating_add(name_len);
         if name_end > data.len() {
             return Err(ZipError::Truncated);
         }
@@ -191,7 +198,13 @@ pub fn parse_zip_central_directory(data: &[u8]) -> Result<Vec<ZipEntry>, ZipErro
             local_header_offset: local_off,
             is_directory,
         });
-        off = name_end + extra_len + comment_len;
+        off = match name_end
+            .checked_add(extra_len)
+            .and_then(|v| v.checked_add(comment_len))
+        {
+            Some(v) => v,
+            None => return Err(ZipError::Truncated),
+        };
     }
     Ok(entries)
 }
@@ -200,13 +213,28 @@ pub fn parse_zip_central_directory(data: &[u8]) -> Result<Vec<ZipEntry>, ZipErro
 /// validating the local header. Returns the stored bytes.
 pub fn read_zip_entry_raw<'a>(data: &'a [u8], entry: &ZipEntry) -> Result<&'a [u8], ZipError> {
     let off = entry.local_header_offset as usize;
-    if off + 30 > data.len() || le_u32(&data[off..off + 4]) != SIG_LOCAL_FILE_HEADER {
+    // Checked arithmetic: a lying `local_header_offset` (e.g.
+    // `u64::MAX`) must yield `Truncated`, never an overflow panic.
+    let header_end = match off.checked_add(30) {
+        Some(v) => v,
+        None => return Err(ZipError::Truncated),
+    };
+    if header_end > data.len() || le_u32(&data[off..off + 4]) != SIG_LOCAL_FILE_HEADER {
         return Err(ZipError::Truncated);
     }
     let name_len = le_u16(&data[off + 26..off + 28]) as usize;
     let extra_len = le_u16(&data[off + 28..off + 30]) as usize;
-    let data_start = off + 30 + name_len + extra_len;
-    let data_end = data_start + entry.compressed_size as usize;
+    let data_start = match header_end
+        .checked_add(name_len)
+        .and_then(|v| v.checked_add(extra_len))
+    {
+        Some(v) => v,
+        None => return Err(ZipError::Truncated),
+    };
+    let data_end = match data_start.checked_add(entry.compressed_size as usize) {
+        Some(v) => v,
+        None => return Err(ZipError::Truncated),
+    };
     if data_end > data.len() {
         return Err(ZipError::Truncated);
     }
@@ -468,8 +496,8 @@ pub fn timestamp_to_human_readable(ts: u64) -> String {
     let mut rem = ts;
     let mut divisor: u64 = 10_000_000_000;
     let mut data = [0u16; 6];
-    for i in 0..6 {
-        data[i] = (rem / divisor) as u16;
+    for slot in data.iter_mut() {
+        *slot = (rem / divisor) as u16;
         rem %= divisor;
         divisor /= 100;
     }

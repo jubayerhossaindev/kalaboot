@@ -4,7 +4,14 @@
 //! Regenerate with: `python3 scripts/gen-test-fixtures.py`
 //! Manifest (with SHA-256): `fixtures/MANIFEST.json`.
 
-use kalaboot_core::format::{write_gpt, GptPartitionKind};
+use kalaboot_core::drive_ext::{
+    find_esp_offset_gpt, parse_gpt_entries, PARTITION_GENERIC_ESP_GUID,
+    PARTITION_MICROSOFT_DATA_GUID,
+};
+use kalaboot_core::format::{write_gpt, write_gpt_partitions, GptPartitionKind};
+use kalaboot_core::zip::{
+    extract_zip_entry, parse_zip_central_directory, ZipError, MAX_ZIP_ENTRY_BYTES,
+};
 use kalaboot_core::{analyse_iso, list_iso_files, KalabootError};
 use std::path::{Path, PathBuf};
 
@@ -77,6 +84,107 @@ fn gpt_can_be_written_onto_blank_fixture_copy() {
 }
 
 #[test]
+fn truncated_after_pvd_fixture_is_rejected() {
+    // Valid PVD but the file ends at 17 sectors: the descriptor scan
+    // cannot read sector 17. Distinct from truncated.iso (5 bytes,
+    // rejected before any sector is read).
+    let path = fixture("truncated-after-pvd.iso");
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 17 * 2048);
+    assert!(matches!(
+        analyse_iso(&path).unwrap_err(),
+        KalabootError::IsoParse(_)
+    ));
+}
+
+#[test]
+fn no_boot_catalog_fixture_is_rejected() {
+    // El Torito boot record present (sector 17 points at catalog LBA
+    // 19) but the catalog sector is zeroed — no validation entry.
+    // Distinct from non-bootable.iso, which has no boot record at all.
+    assert!(matches!(
+        analyse_iso(&fixture("no-boot-catalog.iso")).unwrap_err(),
+        KalabootError::IsoParse(_)
+    ));
+}
+
+#[test]
+fn gpt_overlap_fixture_entries_overlap() {
+    // GPT image: protective MBR + "EFI PART" header + entry array at
+    // LBA 2 (offset 1024). ESP claims 34..200, Basic Data 150..300:
+    // they overlap on LBAs 150..200.
+    let bytes = std::fs::read(fixture("gpt-overlap.img")).unwrap();
+    assert_eq!(bytes.len(), 256 * 1024);
+    assert_eq!(&bytes[510..512], &[0x55, 0xAA]);
+    assert_eq!(&bytes[512..520], b"EFI PART");
+    let array = &bytes[1024..1024 + 128 * 128];
+    let entries = parse_gpt_entries(array, 128, 128);
+    assert_eq!(entries.len(), 2, "two non-empty GPT entries expected");
+    assert_eq!(entries[0].type_guid, PARTITION_GENERIC_ESP_GUID);
+    assert_eq!(entries[0].first_lba, 34);
+    assert_eq!(entries[0].last_lba, 200);
+    assert_eq!(entries[0].name, "ESP");
+    assert_eq!(entries[1].type_guid, PARTITION_MICROSOFT_DATA_GUID);
+    assert_eq!(entries[1].first_lba, 150);
+    assert_eq!(entries[1].last_lba, 300);
+    assert_eq!(entries[1].name, "DATA");
+    // Overlap check (inclusive ranges): max(first) <= min(last).
+    let overlap_start = entries[0].first_lba.max(entries[1].first_lba);
+    let overlap_end = entries[0].last_lba.min(entries[1].last_lba);
+    assert_eq!((overlap_start, overlap_end), (150, 200));
+    assert_eq!(find_esp_offset_gpt(&entries, 512), Some(34 * 512));
+}
+
+#[test]
+fn gpt_overlap_fixture_cannot_be_rewritten_with_overlap() {
+    // The writer must refuse an overlapping layout even when the
+    // target already holds such a (corrupt) image: nothing is written.
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("disk.img");
+    std::fs::copy(fixture("gpt-overlap.img"), &target).unwrap();
+    let before = std::fs::read(&target).unwrap();
+    let err = write_gpt_partitions(
+        &target,
+        &[
+            (GptPartitionKind::EfiSystem, 34, 200, "ESP"),
+            (GptPartitionKind::BasicData, 150, 300, "DATA"),
+        ],
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, KalabootError::NotSupported(_)),
+        "overlapping GPT write must be refused, got: {err}"
+    );
+    assert_eq!(
+        std::fs::read(&target).unwrap(),
+        before,
+        "refusal must not modify the image"
+    );
+}
+
+#[test]
+fn zip_oversized_header_claim_is_refused() {
+    // Central directory claims 100,000,000 uncompressed bytes for a
+    // 5-byte stored entry — above MAX_ZIP_ENTRY_BYTES (64 MiB).
+    // Parsing succeeds (the lie is in the header, not the structure);
+    // extraction must refuse with TooLarge before allocating/decoding.
+    let data = std::fs::read(fixture("zip-oversized-header.zip")).unwrap();
+    let entries = parse_zip_central_directory(&data).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name, "hello.txt");
+    assert!(entries[0].is_stored());
+    assert_eq!(entries[0].compressed_size, 5);
+    assert_eq!(entries[0].uncompressed_size, 100_000_000);
+    assert!(entries[0].uncompressed_size > MAX_ZIP_ENTRY_BYTES);
+    assert!(matches!(
+        extract_zip_entry(&data, &entries[0]).unwrap_err(),
+        ZipError::TooLarge {
+            size: 100_000_000,
+            limit: MAX_ZIP_ENTRY_BYTES,
+        }
+    ));
+}
+
+#[test]
 fn fixture_manifest_hashes_match() {
     let manifest = std::fs::read_to_string(fixture("MANIFEST.json")).unwrap();
     for name in [
@@ -85,6 +193,10 @@ fn fixture_manifest_hashes_match() {
         "non-bootable.iso",
         "bad-magic.iso",
         "truncated.iso",
+        "truncated-after-pvd.iso",
+        "no-boot-catalog.iso",
+        "gpt-overlap.img",
+        "zip-oversized-header.zip",
         "blank-1m.img",
     ] {
         assert!(

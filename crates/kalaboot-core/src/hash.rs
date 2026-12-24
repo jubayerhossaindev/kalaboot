@@ -147,6 +147,7 @@ const MD5_K: [u32; 64] = [
 ];
 
 impl Md5 {
+    /// Create a fresh MD5 hasher (initial state per RFC 1321).
     pub fn new() -> Self {
         Md5 {
             state: [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476],
@@ -156,6 +157,7 @@ impl Md5 {
         }
     }
 
+    /// Feed more bytes into the hash; may be called any number of times before `finalize`.
     pub fn update(&mut self, mut data: &[u8]) {
         self.len = self.len.wrapping_add(data.len() as u64);
         if self.buf_len > 0 {
@@ -183,6 +185,7 @@ impl Md5 {
         }
     }
 
+    /// Finish the hash and return the 16-byte MD5 digest (little-endian state words).
     pub fn finalize(mut self) -> [u8; 16] {
         let bit_len = self.len.wrapping_mul(8);
         self.update(&[0x80]);
@@ -244,6 +247,7 @@ pub struct Sha1 {
 }
 
 impl Sha1 {
+    /// Create a fresh SHA-1 hasher (initial state per FIPS 180-1).
     pub fn new() -> Self {
         Sha1 {
             state: [
@@ -259,6 +263,7 @@ impl Sha1 {
         }
     }
 
+    /// Feed more bytes into the hash; may be called any number of times before `finalize`.
     pub fn update(&mut self, mut data: &[u8]) {
         self.len = self.len.wrapping_add(data.len() as u64);
         if self.buf_len > 0 {
@@ -286,6 +291,7 @@ impl Sha1 {
         }
     }
 
+    /// Finish the hash and return the 20-byte SHA-1 digest (big-endian state words).
     pub fn finalize(mut self) -> [u8; 20] {
         let bit_len = self.len.wrapping_mul(8);
         self.update(&[0x80]);

@@ -14,11 +14,11 @@ fn g5_theme_mode_roundtrip() {
         ("BLACK", ThemeMode::Black),
         ("  white  ", ThemeMode::White),
     ] {
-        assert_eq!(ThemeMode::from_str(s), Some(mode), "from_str({s:?})");
+        assert_eq!(ThemeMode::parse_opt(s), Some(mode), "parse_opt({s:?})");
         assert_eq!(mode.as_str(), s.trim().to_ascii_lowercase());
     }
-    assert_eq!(ThemeMode::from_str(""), None);
-    assert_eq!(ThemeMode::from_str("sepia"), None);
+    assert_eq!(ThemeMode::parse_opt(""), None);
+    assert_eq!(ThemeMode::parse_opt("sepia"), None);
     assert_eq!(
         Settings::default().theme,
         ThemeMode::System,
@@ -28,17 +28,18 @@ fn g5_theme_mode_roundtrip() {
 
 #[test]
 fn g5_settings_text_roundtrip_keeps_every_field() {
-    let mut s = Settings::default();
-    s.theme = ThemeMode::Black;
-    s.language = "bn".to_string();
-    s.show_tutorial = false;
-    s.verify_iso = true;
-    s.quick_format = false;
-    s.create_extended_label = false;
-    s.check_bad_blocks = true;
-    s.bad_block_passes = 3;
-    s.update_check = false;
-    s.log_level = "debug".to_string();
+    let s = Settings {
+        theme: ThemeMode::Black,
+        language: "bn".to_string(),
+        show_tutorial: false,
+        verify_iso: true,
+        quick_format: false,
+        create_extended_label: false,
+        check_bad_blocks: true,
+        bad_block_passes: 3,
+        update_check: false,
+        log_level: "debug".to_string(),
+    };
     let back = Settings::from_text(&s.to_text());
     assert_eq!(back, s);
 }
@@ -59,9 +60,11 @@ fn g5_settings_old_file_still_loads() {
 fn g5_settings_save_load_on_disk() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kalaboot.ini");
-    let mut s = Settings::default();
-    s.theme = ThemeMode::White;
-    s.language = "bn".to_string();
+    let s = Settings {
+        theme: ThemeMode::White,
+        language: "bn".to_string(),
+        ..Default::default()
+    };
     s.save(&path).unwrap();
     assert_eq!(Settings::load(&path), s);
     // Corrupt file must not panic: load falls back to defaults
@@ -73,8 +76,10 @@ fn g5_settings_save_load_on_disk() {
 
 #[test]
 fn g5_bengali_language_code_survives_roundtrip() {
-    let mut s = Settings::default();
-    s.language = "bn".to_string();
+    let mut s = Settings {
+        language: "bn".to_string(),
+        ..Default::default()
+    };
     let back = Settings::from_text(&s.to_text());
     assert_eq!(back.language, "bn");
     // Unknown language codes are stored verbatim (GUI falls back to en).

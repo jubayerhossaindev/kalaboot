@@ -683,7 +683,9 @@ pub fn write_mbr_boot_code_file(path: &Path, kind: MbrKind) -> Result<(), Kalabo
 /// leading bytes are compared for the Windows MBRs, because the rest
 /// holds language-dependent strings.
 pub const MBR_2000_LANG_INDEP_LEN: usize = 0x12c;
+/// Length of the language-independent prefix of the Windows Vista MBR boot code (0x162 bytes).
 pub const MBR_VISTA_LANG_INDEP_LEN: usize = 0x162;
+/// Length of the language-independent prefix of the Windows 7 MBR boot code (0x163 bytes).
 pub const MBR_WIN7_LANG_INDEP_LEN: usize = 0x163;
 
 fn has_bootmark(image: &[u8]) -> bool {

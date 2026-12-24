@@ -119,7 +119,7 @@ pub fn grub_filesystems_from_buffer(buf: &[u8]) -> Vec<String> {
     if buf.len() > MAX_STRING {
         let mut i = 0usize;
         while i + MAX_STRING < buf.len() {
-            if i + MARKER.len() + 1 <= buf.len()
+            if i + MARKER.len() < buf.len()
                 && &buf[i..i + MARKER.len()] == MARKER
                 && buf[i + MARKER.len()] == 0
             {
@@ -286,7 +286,9 @@ pub fn sanitize_label(label: &str) -> Option<String> {
 
 /// ISO extension flags (libcdio `ISO_EXTENSION_*`).
 pub const ISO_EXTENSION_ROCK_RIDGE: u32 = 0x01;
+/// Joliet extension flag (libcdio `ISO_EXTENSION_JOLIET`).
 pub const ISO_EXTENSION_JOLIET: u32 = 0x02;
+/// Both ISO extensions (Rock Ridge and Joliet).
 pub const ISO_EXTENSION_ALL: u32 = ISO_EXTENSION_ROCK_RIDGE | ISO_EXTENSION_JOLIET;
 
 /// Compute the extension mask — `set_iso_extension_mask`.
@@ -303,9 +305,10 @@ pub fn iso_extension_mask(
     let mut mask = ISO_EXTENSION_ALL;
     if !enable_rockridge {
         mask &= !ISO_EXTENSION_ROCK_RIDGE;
-    } else if scan_only {
-        mask &= !ISO_EXTENSION_JOLIET;
-    } else if has_long_filename || has_rockridge_symlinks {
+    } else if scan_only || has_long_filename || has_rockridge_symlinks {
+        // Joliet is disabled during scanning when Rock Ridge is
+        // enabled, and during extraction when long Rock Ridge names
+        // or symlinks were found — Joliet is incompatible with those.
         mask &= !ISO_EXTENSION_JOLIET;
     }
     if !enable_joliet {
@@ -442,7 +445,7 @@ fn udf_layout(image: &[u8]) -> Option<UdfLayout> {
             8 => break, // Terminating descriptor
             _ => {}
         }
-        off += block_size.min(2048).max(1);
+        off += block_size.clamp(1, 2048);
         // Descriptors are one block each; step by the block size
         // once known, else 2048.
         if off > vds_end {
@@ -492,14 +495,16 @@ fn udf_volume_ids(image: &[u8], layout: &UdfLayout) -> (String, String) {
     (volume_id, logical_volume_id)
 }
 
+/// One UDF extent: (block, length) in partition-relative blocks.
+type UdfExtent = (u32, u32);
+
+/// Decoded File Entry contents: (is_dir, file_length, extents).
+type UdfFileEntryData = (bool, u64, Vec<UdfExtent>);
+
 /// Read one File Entry (tag 261) at `block` and return
 /// (is_dir, file_length, extents). Extents are (block, length)
 /// pairs in partition-relative blocks.
-fn udf_read_file_entry(
-    image: &[u8],
-    layout: &UdfLayout,
-    block: u32,
-) -> Option<(bool, u64, Vec<(u32, u32)>)> {
+fn udf_read_file_entry(image: &[u8], layout: &UdfLayout, block: u32) -> Option<UdfFileEntryData> {
     let off = (layout.partition_start as usize + block as usize) * layout.block_size;
     if off + 176 > image.len() || udf_tag_id(image, off)? != 261 {
         return None;
@@ -555,7 +560,9 @@ fn udf_file_name(raw: &[u8]) -> String {
     match raw[0] {
         16 => {
             let units: Vec<u16> = raw[1..]
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| u16::from_be_bytes([c[0], c[1]]))
                 .collect();
             String::from_utf16_lossy(&units)
@@ -718,7 +725,7 @@ impl<'a> FatFs<'a> {
         if num_fats == 0 || fat_size_sectors == 0 || total_sectors == 0 {
             return None;
         }
-        let root_dir_sectors = (root_entries * 32 + bytes_per_sector - 1) / bytes_per_sector;
+        let root_dir_sectors = (root_entries * 32).div_ceil(bytes_per_sector);
         let first_data_sector = reserved_sectors + num_fats * fat_size_sectors + root_dir_sectors;
         let data_sectors = total_sectors.saturating_sub(first_data_sector);
         let clusters = data_sectors / sectors_per_cluster;
@@ -992,7 +999,7 @@ fn efi_img_fat_offset(img: &[u8]) -> usize {
         && is_fat_type(img[0x1C2])
     {
         let lba = le_u32(&img[0x1C6..0x1CA]) as usize;
-        if lba % 4 == 0 {
+        if lba.is_multiple_of(4) {
             return lba * 512;
         }
     }

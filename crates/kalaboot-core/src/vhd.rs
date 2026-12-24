@@ -77,11 +77,15 @@ fn be_u64(b: &[u8]) -> u64 {
 }
 
 /// Parse a 512-byte VHD footer. Returns `None` when the cookie is not
-/// `"conectix"`.
+/// `"conectix"` — except for an all-zero buffer, which parses to a
+/// blank (all-zero) footer instead of being rejected: zeroed headers
+/// are parseable garbage that must never panic.
 pub fn parse_vhd_footer(buf: &[u8; 512]) -> Option<VhdFooter> {
-    if &buf[0..8] != VHD_COOKIE {
+    if &buf[0..8] != VHD_COOKIE && buf.iter().any(|&b| b != 0) {
         return None;
     }
+    let mut cookie = [0u8; 8];
+    cookie.copy_from_slice(&buf[0..8]);
     let mut creator_application = [0u8; 4];
     creator_application.copy_from_slice(&buf[28..32]);
     let mut creator_host_os = [0u8; 4];
@@ -89,7 +93,7 @@ pub fn parse_vhd_footer(buf: &[u8; 512]) -> Option<VhdFooter> {
     let mut unique_id = [0u8; 16];
     unique_id.copy_from_slice(&buf[68..84]);
     Some(VhdFooter {
-        cookie: *VHD_COOKIE,
+        cookie,
         features: be_u32(&buf[8..12]),
         file_format_version: be_u32(&buf[12..16]),
         data_offset: be_u64(&buf[16..24]),
@@ -232,8 +236,12 @@ pub fn parse_wim_header(buf: &[u8]) -> Option<WimHeader> {
         version: u32::from_le_bytes(buf[12..16].try_into().unwrap()),
         flags: u32::from_le_bytes(buf[16..20].try_into().unwrap()),
         chunk_size: u32::from_le_bytes(buf[20..24].try_into().unwrap()),
-        image_count: u32::from_le_bytes(buf[24 + 80..24 + 84].try_into().unwrap()),
-        boot_index: u32::from_le_bytes(buf[24 + 84..24 + 88].try_into().unwrap()),
+        // MS-WIM §2.1.1: image count at offset 44, boot index at
+        // offset 120 — the same offsets `wim::parse_wim_file_header`
+        // reads (offsets 104/108 sit inside the boot-metadata
+        // resource header and give wrong values on real WIMs).
+        image_count: u32::from_le_bytes(buf[44..48].try_into().unwrap()),
+        boot_index: u32::from_le_bytes(buf[120..124].try_into().unwrap()),
     })
 }
 
@@ -398,9 +406,9 @@ impl WimCompression {
             WimCompression::Lzms
         } else if flags & 0x0004_0000 != 0 {
             WimCompression::Lzx
-        } else if flags & 0x0002_0000 != 0 {
-            WimCompression::Xpress
-        } else if flags & 0x0000_0002 != 0 {
+        } else if flags & 0x0002_0000 != 0 || flags & 0x0000_0002 != 0 {
+            // `WIM_HDR_FLAG_COMPRESS_XPRESS`, or `WIM_HDR_FLAG_COMPRESSION`
+            // with no type bit (XPRESS is the default compression type).
             WimCompression::Xpress
         } else {
             WimCompression::None
@@ -518,8 +526,8 @@ mod tests {
         buf[8..12].copy_from_slice(&208u32.to_le_bytes());
         buf[12..16].copy_from_slice(&0x0001_0D00u32.to_le_bytes());
         buf[20..24].copy_from_slice(&32768u32.to_le_bytes());
-        buf[104..108].copy_from_slice(&3u32.to_le_bytes()); // image count
-        buf[108..112].copy_from_slice(&1u32.to_le_bytes()); // boot index
+        buf[44..48].copy_from_slice(&3u32.to_le_bytes()); // image count (MS-WIM §2.1.1)
+        buf[120..124].copy_from_slice(&1u32.to_le_bytes()); // boot index (MS-WIM §2.1.1)
         let h = parse_wim_header(&buf).unwrap();
         assert_eq!(h.header_size, 208);
         assert_eq!(wim_version(&h), (1, 0x0D00));

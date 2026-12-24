@@ -159,12 +159,14 @@ impl Default for FormatOptions {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Filesystem choices offered in the UI.
 pub enum FileSystem {
     Ntfs,
     Fat32,
 }
 
 impl FileSystem {
+    /// UI label for the filesystem (`"NTFS"` or `"FAT32"`).
     pub fn label(self) -> &'static str {
         match self {
             FileSystem::Ntfs => "NTFS",
@@ -174,6 +176,7 @@ impl FileSystem {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Cluster-size choices offered in the UI.
 pub enum ClusterSize {
     Default4096,
     Bytes512,
@@ -185,6 +188,7 @@ pub enum ClusterSize {
 }
 
 impl ClusterSize {
+    /// UI label for the cluster size, e.g. `"4096 bytes (Default)"`.
     pub fn label(self) -> &'static str {
         match self {
             ClusterSize::Default4096 => "4096 bytes (Default)",
@@ -199,12 +203,14 @@ impl ClusterSize {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Partition-scheme choices offered in the UI.
 pub enum PartitionScheme {
     Gpt,
     Mbr,
 }
 
 impl PartitionScheme {
+    /// UI label for the partition scheme (`"GPT"` or `"MBR"`).
     pub fn label(self) -> &'static str {
         match self {
             PartitionScheme::Gpt => "GPT",
@@ -214,6 +220,7 @@ impl PartitionScheme {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Target-system choices offered in the UI.
 pub enum TargetSystem {
     UefiNonCsm,
     Bios,
@@ -221,6 +228,7 @@ pub enum TargetSystem {
 }
 
 impl TargetSystem {
+    /// UI label for the target system, e.g. `"UEFI (non-CSM)"`.
     pub fn label(self) -> &'static str {
         match self {
             TargetSystem::UefiNonCsm => "UEFI (non-CSM)",
@@ -269,6 +277,7 @@ pub fn is_safe_target(disk: &DiskView) -> bool {
     disk.removable && !disk.is_system
 }
 
+/// Format a byte size for the drive list (`"128 GB"`, `"512 MB"`, `"42 B"`).
 pub fn format_size_gb(size_bytes: u64) -> String {
     if size_bytes >= 1_000_000_000 {
         format!("{} GB", size_bytes / 1_000_000_000)
@@ -313,8 +322,8 @@ pub fn status_line(
     device_count: usize,
     elapsed_secs: u64,
 ) -> String {
-    status_line_lang(
-        crate::i18n::Lang::En,
+    status_line_lang(StatusLineInput {
+        lang: crate::i18n::Lang::En,
         current_file,
         current_file_size,
         percent,
@@ -322,7 +331,29 @@ pub fn status_line(
         eta_secs,
         device_count,
         elapsed_secs,
-    )
+    })
+}
+
+/// Inputs for [`status_line_lang`], grouped into one value so the
+/// function stays under clippy's argument limit.
+#[derive(Debug, Clone, Copy)]
+pub struct StatusLineInput<'a> {
+    /// UI language for the status strings.
+    pub lang: crate::i18n::Lang,
+    /// File currently being copied (empty when idle).
+    pub current_file: &'a str,
+    /// Size of the current file in bytes.
+    pub current_file_size: u64,
+    /// Overall progress percent (0–100).
+    pub percent: f32,
+    /// Copy speed in bytes per second.
+    pub bytes_per_sec: f64,
+    /// Estimated seconds remaining (`None` = still calculating).
+    pub eta_secs: Option<u64>,
+    /// Number of devices found (shown when idle).
+    pub device_count: usize,
+    /// Seconds elapsed since the operation started.
+    pub elapsed_secs: u64,
 }
 
 /// Localized bottom status line ([`status_line`] shape, `lang`
@@ -330,17 +361,18 @@ pub fn status_line(
 /// `status_devices_found`; busy is
 /// `file (size) • %.1% • speed • ETA remaining` via
 /// `status_remaining`, or `status_calculating` when the ETA is unknown.
-pub fn status_line_lang(
-    lang: crate::i18n::Lang,
-    current_file: &str,
-    current_file_size: u64,
-    percent: f32,
-    bytes_per_sec: f64,
-    eta_secs: Option<u64>,
-    device_count: usize,
-    elapsed_secs: u64,
-) -> String {
+pub fn status_line_lang(input: StatusLineInput<'_>) -> String {
     use crate::i18n::{t, t1};
+    let StatusLineInput {
+        lang,
+        current_file,
+        current_file_size,
+        percent,
+        bytes_per_sec,
+        eta_secs,
+        device_count,
+        elapsed_secs,
+    } = input;
     if current_file.is_empty() {
         let found = t1(lang, "status_devices_found", &device_count.to_string());
         format!("{found} • {}", format_eta(elapsed_secs))
@@ -424,6 +456,7 @@ impl Default for AppState {
 }
 
 impl AppState {
+    /// The currently selected disk, if the selection index is valid.
     pub fn selected_disk(&self) -> Option<&DiskView> {
         self.selected_disk.and_then(|i| self.disks.get(i))
     }
@@ -556,6 +589,7 @@ pub struct WorkerRegistry {
 }
 
 impl WorkerRegistry {
+    /// Create an empty worker registry.
     pub fn new() -> Self {
         Self::default()
     }
@@ -786,26 +820,53 @@ mod tests {
     fn status_line_localized() {
         use crate::i18n::Lang;
         // Bengali idle + busy (ETA known and unknown).
-        let idle = status_line_lang(Lang::Bn, "", 0, 0.0, 0.0, None, 3, 5);
+        let idle = status_line_lang(StatusLineInput {
+            lang: Lang::Bn,
+            current_file: "",
+            current_file_size: 0,
+            percent: 0.0,
+            bytes_per_sec: 0.0,
+            eta_secs: None,
+            device_count: 3,
+            elapsed_secs: 5,
+        });
         assert_eq!(idle, "3টি ডিভাইস পাওয়া গেছে • 00:00:05");
-        let busy = status_line_lang(
-            Lang::Bn,
-            r"F:\sources\install.wim",
-            4_400_000_000,
-            86.0,
-            42_000_000.0,
-            Some(46),
-            1,
-            46,
-        );
+        let busy = status_line_lang(StatusLineInput {
+            lang: Lang::Bn,
+            current_file: r"F:\sources\install.wim",
+            current_file_size: 4_400_000_000,
+            percent: 86.0,
+            bytes_per_sec: 42_000_000.0,
+            eta_secs: Some(46),
+            device_count: 1,
+            elapsed_secs: 46,
+        });
         assert_eq!(
             busy,
             r"F:\sources\install.wim (4 GB) • 86.0% • 42 MB/s • 00:00:46 বাকি"
         );
-        let unknown = status_line_lang(Lang::Bn, "f", 100, 10.0, 0.0, None, 1, 1);
+        let unknown = status_line_lang(StatusLineInput {
+            lang: Lang::Bn,
+            current_file: "f",
+            current_file_size: 100,
+            percent: 10.0,
+            bytes_per_sec: 0.0,
+            eta_secs: None,
+            device_count: 1,
+            elapsed_secs: 1,
+        });
         assert!(unknown.ends_with("হিসাব করা হচ্ছে…"), "{unknown}");
         // English wrapper agrees with the localized English form.
-        let en = status_line_lang(Lang::En, "", 0, 0.0, 0.0, None, 2, 0);
+        let en = status_line_lang(StatusLineInput {
+            lang: Lang::En,
+            current_file: "",
+            current_file_size: 0,
+            percent: 0.0,
+            bytes_per_sec: 0.0,
+            eta_secs: None,
+            device_count: 2,
+            elapsed_secs: 0,
+        });
         assert_eq!(en, status_line("", 0, 0.0, 0.0, None, 2, 0));
     }
 

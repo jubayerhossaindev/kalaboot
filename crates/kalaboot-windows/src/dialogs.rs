@@ -173,20 +173,13 @@ unsafe extern "system" fn dialog_wndproc(
     })) {
         Ok(r) => r,
         Err(_) => {
-            crate::startup::startup_log(&format!(
-                "panic caught in dialog_wndproc (msg={msg})"
-            ));
+            crate::startup::startup_log(&format!("panic caught in dialog_wndproc (msg={msg})"));
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
     }
 }
 
-unsafe fn dialog_wndproc_inner(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
+unsafe fn dialog_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if msg == WM_NCCREATE {
         let cs = lparam.0 as *const windows::Win32::UI::WindowsAndMessaging::CREATESTRUCTW;
         let data = (*cs).lpCreateParams as isize;

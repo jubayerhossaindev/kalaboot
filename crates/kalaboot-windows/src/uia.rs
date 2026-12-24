@@ -36,8 +36,6 @@
 /// Kind of control, for UIA role / accessible-name decisions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiaControlKind {
-    /// Main dialog / popup window.
-    Window,
     /// Push button (START, CANCEL, SELECT, …).
     Button,
     /// Owner-drawn toolbar button (save log, hash, language, …).
@@ -46,14 +44,8 @@ pub enum UiaControlKind {
     ComboBox,
     /// Edit control (volume label, log).
     Edit,
-    /// Static label / section header.
-    StaticText,
     /// Progress bar (`msctls_progress32`).
     ProgressBar,
-    /// Status / log area.
-    StatusBar,
-    /// Check box (quick format, bad blocks, …).
-    CheckBox,
 }
 
 /// UIA control-type name Rufus' controls surface as. Standard Win32
@@ -62,14 +54,10 @@ pub enum UiaControlKind {
 /// there is no custom `IRawElementProviderSimple` in Rufus).
 pub fn uia_control_type(kind: UiaControlKind) -> &'static str {
     match kind {
-        UiaControlKind::Window => "Window",
         UiaControlKind::Button | UiaControlKind::ToolbarButton => "Button",
         UiaControlKind::ComboBox => "ComboBox",
         UiaControlKind::Edit => "Edit",
-        UiaControlKind::StaticText => "Text",
         UiaControlKind::ProgressBar => "ProgressBar",
-        UiaControlKind::StatusBar => "StatusBar",
-        UiaControlKind::CheckBox => "CheckBox",
     }
 }
 
@@ -236,12 +224,15 @@ pub struct Rect {
 }
 
 impl Rect {
+    /// Rectangle width (`right - left`).
     pub const fn width(&self) -> i32 {
         self.right - self.left
     }
+    /// Rectangle height (`bottom - top`).
     pub const fn height(&self) -> i32 {
         self.bottom - self.top
     }
+    /// Build a rectangle from its top-left corner and size.
     pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect {
             left: x,
@@ -333,6 +324,7 @@ impl WindowPlacement {
         })
     }
 
+    /// This placement as a `Rect`.
     pub fn rect(&self) -> Rect {
         Rect::new(self.x, self.y, self.width, self.height)
     }
@@ -361,6 +353,7 @@ pub struct LanguageMenuEntry {
 /// names are shown as `"(native) Name"` wrapped in these embeddings so
 /// the menu renders them correctly.
 pub const LTR_EMBEDDING: char = '\u{202A}';
+/// Unicode pop-directional-formatting character (U+202C) closing an LTR embedding.
 pub const POP_DIRECTIONAL_FORMATTING: char = '\u{202C}';
 
 /// Build the language-menu entries (Rufus `ShowLanguageMenu`).
@@ -425,11 +418,13 @@ pub fn language_menu_vertical_adjust(
 
 /// Local error type for the `#[cfg(windows)]` items (see `darkmode_ext.rs`).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(windows)]
 pub enum UiaError {
     Unsupported(&'static str),
     Win32(u32),
 }
 
+#[cfg(windows)]
 impl std::fmt::Display for UiaError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -439,6 +434,7 @@ impl std::fmt::Display for UiaError {
     }
 }
 
+#[cfg(windows)]
 impl std::error::Error for UiaError {}
 
 #[cfg(windows)]
@@ -1009,6 +1005,7 @@ mod win32_impl {
         }
     }
 
+    /// Set the accessible name of a window (UI Automation `Name` property) via `SetWindowTextW` and the accessibility property services.
     pub fn set_accessible_name(hwnd: HWND, name: &str) -> Result<(), UiaError> {
         unsafe {
             let w = wide(name);

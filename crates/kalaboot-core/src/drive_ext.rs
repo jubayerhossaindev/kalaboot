@@ -440,7 +440,7 @@ pub fn mbr_partition_type_name(partition_type: u8) -> &'static str {
         0x40 => "Venix 80286",
         0x41 => "PPC PReP Boot",
         0x42 => "SFS",
-        0x4d | 0x4e | 0x4f => "QNX4.x",
+        0x4d..=0x4f => "QNX4.x",
         0x50 | 0x51 | 0x53 | 0x54 => "OnTrack DM",
         0x52 => "CP/M",
         0x55 => "EZ Drive",
@@ -448,7 +448,7 @@ pub fn mbr_partition_type_name(partition_type: u8) -> &'static str {
         0x5c => "Priam EDisk",
         0x61 => "SpeedStor",
         0x63 => "GNU HURD/SysV",
-        0x64 | 0x65 | 0x66 | 0x67 | 0x68 | 0x69 => "Netware",
+        0x64..=0x69 => "Netware",
         0x70 => "DiskSecure MultiBoot",
         0x75 => "PC/IX",
         0x77 => "Novell",
@@ -470,7 +470,7 @@ pub fn mbr_partition_type_name(partition_type: u8) -> &'static str {
         0x97 | 0x98 => "FreeDOS Hidden FAT32",
         0x9f => "BSD/OS",
         0xa0 | 0xa1 => "Hibernation",
-        0xa2 | 0xa3 | 0xa4 => "SpeedStor",
+        0xa2..=0xa4 => "SpeedStor",
         0xa5 => "FreeBSD",
         0xa6 => "OpenBSD",
         0xa7 => "NeXTSTEP",
@@ -479,7 +479,7 @@ pub fn mbr_partition_type_name(partition_type: u8) -> &'static str {
         0xab => "Darwin Boot",
         0xaf => "HFS/HFS+",
         0xb0 => "BootStar Dummy",
-        0xb1 | 0xb2 | 0xb3 => "QNX",
+        0xb1..=0xb3 => "QNX",
         0xb4 | 0xb6 => "SpeedStor",
         0xb7 => "BSDI",
         0xb8 => "BSDI Swap",
@@ -709,8 +709,8 @@ pub fn find_esp_offset_gpt(entries: &[GptEntry], sector_size: u64) -> Option<u64
 /// returns the byte offset of the first 0xEF partition, or `None`.
 pub fn find_esp_offset_mbr(mbr: &[u8], sector_size: u64) -> Result<Option<u64>> {
     let a = analyze_mbr(mbr)?;
-    for i in 0..4 {
-        if a.partition_types[i] == MBR_TYPE_ESP {
+    for (i, &partition_type) in a.partition_types.iter().enumerate() {
+        if partition_type == MBR_TYPE_ESP {
             let e = 0x1be + i * 16;
             let lba = u32::from_le_bytes([mbr[e + 8], mbr[e + 9], mbr[e + 10], mbr[e + 11]]) as u64;
             return Ok(Some(lba * sector_size));

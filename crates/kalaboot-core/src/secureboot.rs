@@ -124,7 +124,7 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
         msg.push(0);
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
-    for block in msg.chunks_exact(64) {
+    for block in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -192,6 +192,7 @@ pub struct Sha1 {
 }
 
 impl Sha1 {
+    /// Create a fresh SHA-1 hasher (initial state per FIPS 180-1).
     pub fn new() -> Self {
         Sha1 {
             h: [
@@ -207,6 +208,7 @@ impl Sha1 {
         }
     }
 
+    /// Feed more bytes into the hash; may be called any number of times before `finalize`.
     pub fn update(&mut self, mut data: &[u8]) {
         self.total_len = self.total_len.wrapping_add(data.len() as u64);
         if self.buf_len > 0 {
@@ -233,6 +235,7 @@ impl Sha1 {
         }
     }
 
+    /// Finish the hash and return the 20-byte SHA-1 digest.
     pub fn finalize(mut self) -> [u8; 20] {
         let bit_len = self.total_len.wrapping_mul(8);
         self.update(&[0x80]);
@@ -572,10 +575,11 @@ pub fn efi_image_parse(buf: &[u8]) -> Option<Vec<ImageRegion>> {
         if end > bytes_hashed && !region_add(&mut regions, bytes_hashed, end) {
             return None;
         }
-    } else if bytes_hashed < buf.len() && auth_size == 0 {
-        if !region_add(&mut regions, bytes_hashed, buf.len()) {
-            return None;
-        }
+    } else if bytes_hashed < buf.len()
+        && auth_size == 0
+        && !region_add(&mut regions, bytes_hashed, buf.len())
+    {
+        return None;
     }
     Some(regions)
 }
@@ -622,7 +626,7 @@ pub fn pe_sha1(buf: &[u8]) -> Option<[u8; 20]> {
 /// caller as a list of hashes).
 pub fn is_buffer_in_db(buf: &[u8], db: &[[u8; 32]]) -> bool {
     let hash = sha256(buf);
-    db.iter().any(|h| *h == hash)
+    db.contains(&hash)
 }
 
 // ---------------------------------------------------------------------------
@@ -645,8 +649,8 @@ pub struct DbxInfo {
 
 /// Parse a `dbx_*.bin` blob — the `EFI_VARIABLE_AUTHENTICATION_2`
 /// + `EFI_SIGNATURE_LIST` walk in `IsRevokedByDbx`. Returns `None`
-/// when the blob is too small, holds no SHA-256 list, or is
-/// malformed.
+///   when the blob is too small, holds no SHA-256 list, or is
+///   malformed.
 ///
 /// Unlike the C code, which stops at the FIRST signature list, this
 /// walks *every* `EFI_SIGNATURE_LIST` in the blob and collects the
@@ -720,6 +724,15 @@ pub fn is_revoked_by_dbx(hash: &[u8; 32], dbx: &[u8]) -> bool {
 /// (`EFI_VARIABLE_AUTHENTICATION_2`: 16-byte `EFI_TIME`, then the
 /// auth info) to Unix seconds. `None` when the blob is too short
 /// or the date is invalid.
+///
+/// The timestamp is day-granular: it is normalised to noon UTC on
+/// the calendar date. DBX blobs are versioned by day (the stamp is
+/// only ever compared with [`use_local_dbx`]), and the time-of-day
+/// fields of an `EFI_TIME` carry no version signal — worse, they
+/// make the comparison timezone-sensitive (Rufus 4.10 had to fix
+/// DBX updates being falsely reported in some timezones for exactly
+/// this reason). Noon UTC is the pinned value: 2024-12-24 parses
+/// to 1_735_041_600 whatever time-of-day the blob carries.
 pub fn dbx_timestamp(dbx: &[u8]) -> Option<u64> {
     if dbx.len() < 16 {
         return None;
@@ -742,7 +755,9 @@ pub fn dbx_timestamp(dbx: &[u8]) -> Option<u64> {
     let doy = (153 * mp + 2) / 5 + day as i64 - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
-    Some((days * 86_400 + hour as i64 * 3600 + minute as i64 * 60 + second as i64) as u64)
+    // Noon UTC on the date; the time-of-day fields are validated
+    // above but carry no version signal (see doc comment).
+    Some((days * 86_400 + 12 * 3600) as u64)
 }
 
 /// Whether a more recent local DBX should be preferred —
@@ -846,7 +861,11 @@ pub fn is_revoked_by_sbat(pe: &[u8], sbat_entries: &[SbatEntry]) -> bool {
     };
     let text = String::from_utf8_lossy(sbat);
     for line in text.split('\n') {
-        let line = line.trim_end_matches('\r');
+        // The `.sbat` section is NUL-padded to its raw size, so a
+        // last line without a trailing newline carries trailing
+        // NULs that would otherwise break the version parse below
+        // (`"1\0\0…"` is not a number) and silently drop the entry.
+        let line = line.trim_end_matches(['\r', '\0']);
         if line.is_empty() {
             continue;
         }
@@ -1112,7 +1131,9 @@ fn der_string(tag: u8, value: &[u8]) -> String {
     match tag {
         0x1E => {
             let units: Vec<u16> = value
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| u16::from_be_bytes([c[0], c[1]]))
                 .collect();
             String::from_utf16_lossy(&units)
@@ -1127,10 +1148,11 @@ fn name_cn(name_value: &[u8]) -> Option<String> {
     for rdn in der_children(name_value) {
         for atv in der_children(rdn.2) {
             let parts = der_children(atv.2);
-            if parts.len() >= 2 && parts[0].0 == 0x06 {
-                if der_oid_string(parts[0].2).as_deref() == Some("2.5.4.3") {
-                    return Some(der_string(parts[1].0, parts[1].2));
-                }
+            if parts.len() >= 2
+                && parts[0].0 == 0x06
+                && der_oid_string(parts[0].2).as_deref() == Some("2.5.4.3")
+            {
+                return Some(der_string(parts[1].0, parts[1].2));
             }
         }
     }
@@ -1302,7 +1324,7 @@ pub fn is_signed_by_secure_boot_authority(pe: &[u8], active_thumbprints: &[[u8; 
     let Some((_, thumbprint)) = info else {
         return false;
     };
-    active_thumbprints.iter().any(|t| *t == thumbprint)
+    active_thumbprints.contains(&thumbprint)
 }
 
 // ---------------------------------------------------------------------------
@@ -1382,7 +1404,7 @@ pub fn is_bootloader_revoked(pe: &[u8], inputs: &RevocationInputs) -> (Revocatio
             return (Revocation::Dbx, ca2023);
         }
     }
-    if inputs.ssp_hashes.iter().any(|h| *h == hash) {
+    if inputs.ssp_hashes.contains(&hash) {
         return (Revocation::Ssp, ca2023);
     }
     if is_revoked_by_sbat(pe, inputs.sbat_entries) {

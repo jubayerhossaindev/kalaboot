@@ -8,8 +8,13 @@ use kalaboot_core::cregex::{compile, parse_pattern, regex_is_match};
 use kalaboot_core::drive_ext::{
     analyze_mbr, analyze_pbr, fs_name_from_boot_sector, parse_gpt_entries,
 };
+use kalaboot_core::feature_flags::{find_flag, FlagSet};
 use kalaboot_core::format::{fat32_geometry, format_fat32, write_gpt, write_mbr, GptPartitionKind};
 use kalaboot_core::iso::analyse_iso;
+use kalaboot_core::locfile::{
+    parse_int_base0, parse_loc_file, parse_loc_line, parse_uint_base0, validate_loc_bytes,
+};
+use kalaboot_core::process::parse_system_handle_info_ex;
 use kalaboot_core::secureboot::{
     efi_image_parse, is_bootloader_revoked, parse_dbx, RevocationInputs,
 };
@@ -17,6 +22,13 @@ use kalaboot_core::smart::{
     failing_attributes, parse_smart_attributes, parse_smart_thresholds, smart_attribute_name,
 };
 use kalaboot_core::syslinux::get_syslinux_version;
+use kalaboot_core::vhd::{
+    parse_vhd_dynamic_header, parse_vhd_footer, parse_vhdx_header, parse_wim_header,
+    vhd_footer_checksum_valid, vhd_geometry, WIM_MAGIC,
+};
+use kalaboot_core::zip::{
+    build_stored_zip, extract_zip_entry, parse_zip_central_directory, read_zip_entry_raw, ZipEntry,
+};
 use std::fs::File;
 
 fn tmp_file(dir: &std::path::Path, name: &str, bytes: u64) -> std::path::PathBuf {
@@ -203,4 +215,187 @@ fn smart_live_read_refuses_non_devices_without_panicking() {
     assert_eq!(smart_attribute_name(198), "Offline_Uncorrectable");
     assert!(!smart_attribute_name(0).is_empty());
     assert!(!smart_attribute_name(255).is_empty());
+}
+
+// --- Run 2, Group 1 Agent 1 (crash analytics): new tests ----------
+// Audit result: production code has 53 real unwrap()/expect() sites
+// (core 37, windows 16; panic! = 0; the other ~660 unwraps live in
+// #[cfg(test)] modules). Every one of them sits behind a length /
+// emptiness / type guard, EXCEPT the cregex repeat-expansion
+// allocation abort (still P0, unfixed — see crash-analytics.md).
+// These tests pin the riskiest write-path-adjacent parsers.
+
+fn eocd(total: u16, cd_offset: u32) -> Vec<u8> {
+    let mut buf = vec![0u8; 22];
+    buf[0..4].copy_from_slice(&0x0605_4b50u32.to_le_bytes()); // EOCD signature
+    buf[10..12].copy_from_slice(&total.to_le_bytes());
+    buf[16..20].copy_from_slice(&cd_offset.to_le_bytes());
+    buf
+}
+
+#[test]
+fn zip_lying_central_directory_never_panics() {
+    // EOCD claims 0xFFFF entries at an offset past EOF.
+    assert!(parse_zip_central_directory(&eocd(0xFFFF, u32::MAX)).is_err());
+    assert!(parse_zip_central_directory(&eocd(0xFFFF, 0)).is_err());
+    // EOCD claims entries, but the central directory is truncated.
+    let mut buf = eocd(1, 0);
+    buf[0..4].copy_from_slice(&0x0201_4b50u32.to_le_bytes()); // fake CD sig at 0
+    assert!(parse_zip_central_directory(&buf).is_err());
+    // Short / empty / garbage buffers: NotAZip or Truncated, never panic.
+    for len in [0usize, 1, 4, 21, 22, 100] {
+        assert!(parse_zip_central_directory(&vec![0xFFu8; len]).is_err());
+    }
+    // A real stored zip parses, then a corrupted entry (local header
+    // offset past EOF, declared sizes huge) must be Err, not panic.
+    let good = build_stored_zip(&[("a.txt", b"hello")]);
+    let entries = parse_zip_central_directory(&good).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(extract_zip_entry(&good, &entries[0]).unwrap(), b"hello");
+    let mut lying = entries[0].clone();
+    lying.local_header_offset = u64::MAX;
+    lying.compressed_size = u64::MAX;
+    lying.uncompressed_size = u64::MAX;
+    assert!(read_zip_entry_raw(&good, &lying).is_err());
+    assert!(extract_zip_entry(&good, &lying).is_err());
+    // Entry whose local header points into the middle of the archive.
+    let mut mid = entries[0].clone();
+    mid.local_header_offset = (good.len() - 1) as u64;
+    assert!(read_zip_entry_raw(&good, &mid).is_err());
+    // Zero-size entry struct with garbage offsets on an empty archive.
+    let empty = ZipEntry {
+        name: String::new(),
+        method: 8,
+        crc32: 0,
+        compressed_size: 0,
+        uncompressed_size: 0,
+        local_header_offset: 0,
+        is_directory: false,
+    };
+    assert!(read_zip_entry_raw(&[], &empty).is_err());
+    assert!(extract_zip_entry(&[], &empty).is_err());
+}
+
+#[test]
+fn wim_and_vhd_headers_reject_garbage_without_panicking() {
+    // parse_wim_header: < 208 bytes -> None; 208 bytes wrong magic -> None.
+    for len in [0usize, 1, 100, 207] {
+        assert!(parse_wim_header(&vec![0xFFu8; len]).is_none());
+    }
+    assert!(parse_wim_header(&[0u8; 208]).is_none());
+    assert!(parse_wim_header(&[0xFFu8; 208]).is_none());
+    // Correct magic parses (all fields 0xFF except magic is fine).
+    let mut buf = vec![0xFFu8; 208];
+    buf[0..8].copy_from_slice(&WIM_MAGIC.to_le_bytes());
+    let hdr = parse_wim_header(&buf).unwrap();
+    assert_eq!(hdr.magic, WIM_MAGIC);
+    assert_eq!(hdr.chunk_size, u32::MAX);
+    // VHD footer is type-guaranteed 512 bytes: garbage never panics.
+    assert!(!vhd_footer_checksum_valid(&[0xFFu8; 512]));
+    assert!(parse_vhd_footer(&[0u8; 512]).is_some());
+    // Dynamic / VHDX headers: short buffers and wrong cookies -> None.
+    for len in [0usize, 63, 64, 1023] {
+        assert!(parse_vhd_dynamic_header(&vec![0u8; len]).is_none());
+        assert!(parse_vhdx_header(&vec![0u8; len]).is_none());
+    }
+    assert!(parse_vhd_dynamic_header(&[0xFFu8; 1024]).is_none());
+    assert!(parse_vhdx_header(&[0xFFu8; 64]).is_none());
+    // Geometry on extreme values must not panic.
+    let _ = vhd_geometry(0);
+    let _ = vhd_geometry(u32::MAX);
+}
+
+#[test]
+fn locfile_garbage_lines_never_panic() {
+    // parse_loc_line: the chars.next().unwrap() at locfile.rs:317 is
+    // guarded by the empty/blank checks above it — pin every shape.
+    for line in [
+        "",
+        " ",
+        "\t",
+        "#comment",
+        "  # indented",
+        "x",
+        "l",
+        "é",
+        "é x",
+        "l\t",
+        "l ",
+    ] {
+        let _ = parse_loc_line(line, 1);
+    }
+    // A bare command letter with no separator is a syntax error, not a panic.
+    assert!(parse_loc_line("lfoo", 1).is_err());
+    assert!(parse_loc_line("tfoo", 1).is_err());
+    // Whole-file parsing on garbage / non-UTF8 bytes.
+    assert!(parse_loc_file("").is_ok());
+    let _ = parse_loc_file("\u{0}\u{0}\u{0}\n\u{FF}\n");
+    assert!(validate_loc_bytes(&[0xFF, 0xFE, 0x00, 0x80]).is_err());
+    assert!(validate_loc_bytes(b"l en\n").is_ok());
+    // Integer parsers on overflow / empty / malformed input.
+    assert_eq!(parse_int_base0(""), None);
+    assert_eq!(parse_int_base0("99999999999999999999"), None);
+    assert_eq!(parse_int_base0("0x"), None);
+    assert_eq!(parse_int_base0("0x10"), Some(16));
+    assert_eq!(parse_uint_base0("0xFFFFFFFF"), Some(u32::MAX));
+    assert_eq!(parse_uint_base0("4294967296"), None);
+}
+
+#[test]
+fn cregex_bounded_repetitions_never_panic() {
+    // The P0 allocation abort (a{999999999999} -> ~160 GiB alloc) is
+    // deliberately NOT exercised here — it would abort the test
+    // process. These bounded repetitions pin the safe side of the
+    // same code path: large-but-feasible repeats must compile/match
+    // and return, never panic.
+    for pat in [
+        "a{1000}",
+        "a{10000}",
+        "a{0,1000}",
+        "(a{100}){100}",
+        "a{100}b{100}",
+    ] {
+        let _ = parse_pattern(pat);
+        let _ = compile(pat);
+        let _ = regex_is_match(pat, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    }
+    assert_eq!(regex_is_match("a{1000}", &"a".repeat(1000)), Some(true));
+    assert_eq!(regex_is_match("a{1000}", &"a".repeat(999)), Some(false));
+    assert_eq!(
+        regex_is_match("(a{100}){10}", &"a".repeat(1000)),
+        Some(true)
+    );
+}
+
+#[test]
+fn system_handle_and_flag_parsers_reject_garbage() {
+    // parse_system_handle_info_ex: the try_into().unwrap() sites at
+    // process.rs:90-95 sit behind the `8 + count * 32` length guard.
+    assert!(parse_system_handle_info_ex(&[]).is_none());
+    assert!(parse_system_handle_info_ex(&[0u8; 7]).is_none());
+    // count = u64::MAX with a short buffer -> None (checked_mul guard).
+    let mut buf = vec![0u8; 8];
+    buf[0..8].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(parse_system_handle_info_ex(&buf).is_none());
+    // count = 2 but only 1 entry present -> None.
+    let mut buf = vec![0u8; 8 + 32];
+    buf[0..8].copy_from_slice(&2u64.to_le_bytes());
+    assert!(parse_system_handle_info_ex(&buf).is_none());
+    // count = 1 with exactly one entry -> Some, fields read without panic.
+    buf[0..8].copy_from_slice(&1u64.to_le_bytes());
+    let entries = parse_system_handle_info_ex(&buf).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].process_id, 0);
+    // Feature flags: the find_flag(id).unwrap() at feature_flags.rs:122
+    // is guarded by the is_none() early return just above it — unknown
+    // ids (e.g. from a stale settings file) must be ignored, not panic.
+    assert_eq!(find_flag("no-such-flag"), None);
+    assert_eq!(find_flag(""), None);
+    let mut set = FlagSet::default();
+    set.set("no-such-flag", true);
+    set.set("", true);
+    assert!(!set.is_enabled("no-such-flag"));
+    assert!(!set.is_enabled(""));
+    set.set("white_mode", true);
+    assert!(set.is_enabled("white_mode"));
 }

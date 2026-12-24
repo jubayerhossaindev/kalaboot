@@ -23,9 +23,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 /// `STATIC_STYLES`, …), so call sites pass plain `i32` bits and `ctl()`
 /// folds them into one `WINDOW_STYLE`.
 pub const ST_TABSTOP: i32 = 0x0001_0000;
+/// Vertical scroll bar style bit (`WS_VSCROLL`).
 pub const ST_VSCROLL: i32 = 0x0020_0000;
+/// Border style bit (`WS_BORDER`).
 pub const ST_BORDER: i32 = 0x0080_0000;
+/// Left-aligned static text (`SS_LEFT`, 0).
 pub const ST_LEFT: i32 = 0; // SS_LEFT
+/// Right-aligned static text (`SS_RIGHT`).
 pub const ST_RIGHT: i32 = 2; // SS_RIGHT
 
 /// Handle of this process's module instance, for creating dialogs and loading resources.

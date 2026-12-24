@@ -49,6 +49,7 @@ pub fn require_elevation_for_disk(disk: &Disk) -> Result<(), KalabootError> {
 
 #[cfg(windows)]
 mod imp {
+    /// Windows implementation: `true` when the process runs elevated (admin), via `IsUserAnAdmin`.
     pub fn is_elevated() -> bool {
         // `IsUserAnAdmin` (shell32) is the documented one-call check
         // Rufus itself uses for the same purpose.
@@ -58,6 +59,7 @@ mod imp {
 
 #[cfg(unix)]
 mod imp {
+    /// Unix implementation: `true` when the real UID is 0, read from `/proc/self/status` (falling back to the `UID` environment variable).
     pub fn is_elevated() -> bool {
         // No libc dependency: read the real uid from /proc/self/status.
         // Fall back to the UID env var, then to "not elevated".
@@ -82,6 +84,7 @@ mod imp {
 
 #[cfg(not(any(windows, unix)))]
 mod imp {
+    /// Fallback for platforms without an elevation check: always reports not elevated.
     pub fn is_elevated() -> bool {
         false
     }

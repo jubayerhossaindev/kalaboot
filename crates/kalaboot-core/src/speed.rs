@@ -36,6 +36,7 @@ pub struct SpeedSample {
 }
 
 impl SpeedSample {
+    /// Create a throughput sample from the bytes moved and the wall-clock time taken.
     pub fn new(bytes: u64, elapsed: Duration) -> Self {
         SpeedSample { bytes, elapsed }
     }
@@ -102,6 +103,7 @@ impl SpeedVerdict {
         }
     }
 
+    /// Human-readable verdict for the UI, e.g. `"fast (USB 3.x)"`.
     pub fn label(self) -> &'static str {
         match self {
             SpeedVerdict::Fast => "fast (USB 3.x)",
@@ -142,9 +144,11 @@ pub struct SpeedResult {
 }
 
 impl SpeedResult {
+    /// Write throughput in MiB/s.
     pub fn write_mib_per_sec(&self) -> f64 {
         self.write.mib_per_sec()
     }
+    /// Read throughput in MiB/s.
     pub fn read_mib_per_sec(&self) -> f64 {
         self.read.mib_per_sec()
     }
@@ -186,6 +190,15 @@ pub fn measure_write_speed(
     config: SpeedTestConfig,
 ) -> Result<SpeedSample, KalabootError> {
     let path: PathBuf = dir.join("kalaboot-speed-test.tmp");
+    // Guard: delete the temp file on every exit path, including `?`
+    // on a mid-write error (disk full / device unplugged).
+    struct DeleteOnDrop<'a>(&'a Path);
+    impl Drop for DeleteOnDrop<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0);
+        }
+    }
+    let _guard = DeleteOnDrop(&path);
     let chunk = vec![0xA5u8; config.chunk_bytes.max(1)];
     let mut bytes: u64 = 0;
     let started = Instant::now();
@@ -214,6 +227,14 @@ pub fn run_speed_test(dir: &Path, config: SpeedTestConfig) -> Result<SpeedResult
     let write = measure_write_speed(dir, config)?;
     // Re-create the file for the read phase (write phase deleted it).
     let path: PathBuf = dir.join("kalaboot-speed-test.tmp");
+    // Guard: if the read phase fails, the re-created file is still deleted.
+    struct DeleteOnDrop<'a>(&'a Path);
+    impl Drop for DeleteOnDrop<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0);
+        }
+    }
+    let _guard = DeleteOnDrop(&path);
     {
         let chunk = vec![0xA5u8; config.chunk_bytes.max(1)];
         let mut f =
@@ -310,6 +331,7 @@ impl Default for SpeedTestUiState {
 }
 
 impl SpeedTestUiState {
+    /// Reset the UI state and begin the write phase of a speed test.
     pub fn start(&mut self) {
         *self = SpeedTestUiState {
             phase: SpeedTestPhase::Writing,
@@ -325,6 +347,7 @@ impl SpeedTestUiState {
         self.progress = progress.clamp(0.0, 1.0);
     }
 
+    /// Record a completed speed test and move the UI to the Done phase.
     pub fn finish(&mut self, result: SpeedResult) {
         self.phase = SpeedTestPhase::Done;
         self.progress = 1.0;
@@ -332,6 +355,7 @@ impl SpeedTestUiState {
         self.error = None;
     }
 
+    /// Record a speed-test failure with its error message.
     pub fn fail(&mut self, message: impl Into<String>) {
         self.phase = SpeedTestPhase::Failed;
         self.error = Some(message.into());
@@ -610,7 +634,151 @@ mod tests {
             SpeedTestConfig::default().size_bytes
         );
         assert_eq!(GuiSpeedTestSpec::TEMP_FILENAME, "kalaboot-speed-test.tmp");
-        assert!(GuiSpeedTestSpec::RUN_ON_WORKER_THREAD);
+        const { assert!(GuiSpeedTestSpec::RUN_ON_WORKER_THREAD) };
         assert_eq!(GuiSpeedTestSpec::WARN_BELOW_MIB_PER_SEC, 5.0);
+    }
+
+    #[test]
+    fn zero_size_test_completes_without_panic_and_reports_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = SpeedTestConfig {
+            size_bytes: 0,
+            chunk_bytes: SPEED_CHUNK,
+        };
+        // Write phase: no bytes, no file left behind, no division by zero.
+        let w = measure_write_speed(dir.path(), cfg).unwrap();
+        assert_eq!(w.bytes, 0);
+        assert_eq!(w.bytes_per_sec(), 0.0);
+        assert!(!dir.path().join("kalaboot-speed-test.tmp").exists());
+        // Full test: 0 bytes read back, verdict Failing (0 MiB/s < 1).
+        let r = run_speed_test(dir.path(), cfg).unwrap();
+        assert_eq!(r.write.bytes, 0);
+        assert_eq!(r.read.bytes, 0);
+        assert_eq!(r.verdict, SpeedVerdict::Failing);
+        assert!(!dir.path().join("kalaboot-speed-test.tmp").exists());
+        // Progress variant: no per-chunk callbacks, but still 0.0 -> 0.5 -> 1.0.
+        let mut seen: Vec<(f64, SpeedTestPhase)> = Vec::new();
+        let r = run_speed_test_with_progress(dir.path(), cfg, |p, ph| seen.push((p, ph))).unwrap();
+        assert_eq!(r.verdict, SpeedVerdict::Failing);
+        assert_eq!(seen.first().unwrap().0, 0.0);
+        assert_eq!(seen.last().unwrap().0, 1.0);
+        assert_eq!(seen.last().unwrap().1, SpeedTestPhase::Done);
+        assert!(seen.iter().all(|(p, _)| (0.0..=1.0).contains(p)));
+    }
+
+    #[test]
+    fn tiny_and_partial_chunk_sizes_move_exact_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        // 1-byte file: smaller than any chunk.
+        let cfg = SpeedTestConfig {
+            size_bytes: 1,
+            chunk_bytes: SPEED_CHUNK,
+        };
+        let w = measure_write_speed(dir.path(), cfg).unwrap();
+        assert_eq!(w.bytes, 1);
+        // 2.5 MiB with 1 MiB chunks: two full chunks + a 512 KiB partial one.
+        let cfg = SpeedTestConfig {
+            size_bytes: 2 * 1024 * 1024 + 512 * 1024,
+            chunk_bytes: SPEED_CHUNK,
+        };
+        let r = run_speed_test(dir.path(), cfg).unwrap();
+        assert_eq!(r.write.bytes, cfg.size_bytes);
+        assert_eq!(r.read.bytes, cfg.size_bytes);
+        assert!(!dir.path().join("kalaboot-speed-test.tmp").exists());
+    }
+
+    #[test]
+    fn chunk_bytes_zero_is_treated_as_one_byte_chunk() {
+        // chunk_bytes = 0 must not panic or loop forever: `.max(1)` applies.
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = SpeedTestConfig {
+            size_bytes: 3,
+            chunk_bytes: 0,
+        };
+        let w = measure_write_speed(dir.path(), cfg).unwrap();
+        assert_eq!(w.bytes, 3);
+        let r = run_speed_test_with_progress(dir.path(), cfg, |_, _| {}).unwrap();
+        assert_eq!(r.write.bytes, 3);
+        assert_eq!(r.read.bytes, 3);
+    }
+
+    #[test]
+    fn classify_nan_negative_and_empty_file_read() {
+        // NaN fails every `>=` comparison, so it falls through to Failing;
+        // negative speeds are equally impossible and also Failing.
+        assert_eq!(SpeedVerdict::classify(f64::NAN), SpeedVerdict::Failing);
+        assert_eq!(SpeedVerdict::classify(-1.0), SpeedVerdict::Failing);
+        assert_eq!(SpeedVerdict::classify(f64::INFINITY), SpeedVerdict::Fast);
+        // Reading an empty file: 0 bytes, 0.0 bytes/sec, no panic.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("empty.bin");
+        std::fs::write(&path, []).unwrap();
+        let s = measure_read_speed(&path).unwrap();
+        assert_eq!(s.bytes, 0);
+        assert_eq!(s.bytes_per_sec(), 0.0);
+        assert_eq!(s.mib_per_sec(), 0.0);
+        assert_eq!(s.eta_secs(1024), None);
+    }
+
+    #[test]
+    fn ui_progress_is_clamped_and_slow_verdict_warns() {
+        let mut s = SpeedTestUiState::default();
+        s.start();
+        // Out-of-range progress from a buggy callback must not leak into the UI.
+        s.on_progress(1.5, SpeedTestPhase::Writing);
+        assert_eq!(s.progress, 1.0);
+        assert_eq!(s.display_text(), "Writing test file… 100%");
+        s.on_progress(-0.5, SpeedTestPhase::Reading);
+        assert_eq!(s.progress, 0.0);
+        assert_eq!(s.display_text(), "Reading test file… 0%");
+        // Slow verdict (2 MiB/s write) -> warn + bad-block suggestion, but
+        // the user may still continue (follow-up is advisory, not a block).
+        let slow = SpeedResult {
+            write: SpeedSample::new(2 * 1024 * 1024, Duration::from_secs(1)),
+            read: SpeedSample::new(2 * 1024 * 1024, Duration::from_secs(1)),
+            verdict: SpeedVerdict::Slow,
+        };
+        s.finish(slow);
+        assert_eq!(s.progress, 1.0);
+        assert!(s.display_text().contains("Write 2.0 MiB/s"));
+        assert!(s
+            .recommended_follow_up()
+            .unwrap()
+            .contains("bad-block check"));
+        // Every verdict has a non-empty label.
+        for v in [
+            SpeedVerdict::Fast,
+            SpeedVerdict::Normal,
+            SpeedVerdict::Usb2,
+            SpeedVerdict::Slow,
+            SpeedVerdict::Failing,
+        ] {
+            assert!(!v.label().is_empty());
+        }
+    }
+
+    #[test]
+    fn failed_write_leaves_no_temp_file_behind() {
+        // Interruption simulation: the temp path already exists as a
+        // directory, so File::create fails. The error must surface and
+        // the pre-existing directory must NOT be deleted by the cleanup
+        // guard (remove_file on a directory fails silently, by design).
+        let dir = tempfile::tempdir().unwrap();
+        let blocking = dir.path().join("kalaboot-speed-test.tmp");
+        std::fs::create_dir(&blocking).unwrap();
+        let cfg = SpeedTestConfig {
+            size_bytes: 1024,
+            chunk_bytes: 1024,
+        };
+        let err = measure_write_speed(dir.path(), cfg).unwrap_err();
+        assert!(matches!(err, KalabootError::Io(_)));
+        assert!(blocking.is_dir());
+        let err = run_speed_test_with_progress(dir.path(), cfg, |_, _| {}).unwrap_err();
+        assert!(matches!(err, KalabootError::Io(_)));
+        assert!(blocking.is_dir());
+        // A path that is a file, not a directory, also fails cleanly.
+        let file_as_dir = tempfile::NamedTempFile::new().unwrap();
+        let err = measure_write_speed(file_as_dir.path(), cfg).unwrap_err();
+        assert!(matches!(err, KalabootError::Io(_)));
     }
 }

@@ -88,17 +88,9 @@ pub fn find_flag(id: &str) -> Option<&'static FeatureFlag> {
 
 /// In-memory flag state: defaults + explicit overrides. The GUI owns
 /// one of these; the CLI builds one from the environment.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct FlagSet {
     overrides: Vec<(&'static str, bool)>,
-}
-
-impl Default for FlagSet {
-    fn default() -> Self {
-        FlagSet {
-            overrides: Vec::new(),
-        }
-    }
 }
 
 impl FlagSet {
@@ -172,7 +164,7 @@ impl FlagSet {
 /// There is also a local emergency brake: setting the environment
 /// variable `KALABOOT_KILL_SWITCH=1` disables START immediately,
 /// with no network involved. Either condition revokes the build.
-
+///
 /// Parse the `revoked` version list out of a kill-switch file.
 /// Hand-rolled (no serde): finds `"revoked"`, then the quoted
 /// strings inside the following `[ ... ]`. Malformed input yields

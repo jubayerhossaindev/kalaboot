@@ -215,10 +215,10 @@ pub mod win {
 /// Rufus returns with a null `ptbl`. The pure helpers above
 /// (`progress_value_for_percent`, the CLSID constants) are the
 /// portable part.
+///
+/// Non-Windows stand-ins for the global taskbar setters.
 #[cfg(not(windows))]
 pub mod win {
-    //! Non-Windows stand-ins for the global taskbar setters.
-
     /// Always `false` — no `ITaskbarList3` exists off Windows.
     pub fn init() -> bool {
         false

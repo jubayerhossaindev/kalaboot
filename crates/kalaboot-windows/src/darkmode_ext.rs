@@ -33,6 +33,7 @@
 //! Pure Rust except for the `#[cfg(windows)]` items; unit-tested on Linux.
 
 /// Rufus `WIN10_1809` — first build with dark-mode support (`darkmode.h`).
+#[cfg(windows)]
 pub const WIN10_1809: u32 = 17763;
 /// Rufus `WIN10_1903` — first build with `SetWindowCompositionAttribute`
 /// dark-mode support (`darkmode.h`).
@@ -48,12 +49,15 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> ColorRef {
     (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
 }
 
+/// Red component of a `COLORREF`.
 pub const fn color_r(c: ColorRef) -> u8 {
     (c & 0xFF) as u8
 }
+/// Green component of a `COLORREF`.
 pub const fn color_g(c: ColorRef) -> u8 {
     ((c >> 8) & 0xFF) as u8
 }
+/// Blue component of a `COLORREF`.
 pub const fn color_b(c: ColorRef) -> u8 {
     ((c >> 16) & 0xFF) as u8
 }
@@ -205,11 +209,9 @@ pub struct Rect {
 }
 
 impl Rect {
+    /// Rectangle width (`right - left`).
     pub const fn width(&self) -> i32 {
         self.right - self.left
-    }
-    pub const fn height(&self) -> i32 {
-        self.bottom - self.top
     }
 }
 
@@ -260,6 +262,7 @@ pub fn recolour_icon_pixel(pixel_bgra: u32, new_color: ColorRef) -> u32 {
 
 /// Local error type for the `#[cfg(windows)]` items.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(windows)]
 pub enum DarkModeError {
     /// A required Win32 API is missing on this system (e.g. an undocumented
     /// uxtheme ordinal on an old build, or `dwmapi.dll` absent).
@@ -268,6 +271,7 @@ pub enum DarkModeError {
     Win32(u32),
 }
 
+#[cfg(windows)]
 impl std::fmt::Display for DarkModeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -277,6 +281,7 @@ impl std::fmt::Display for DarkModeError {
     }
 }
 
+#[cfg(windows)]
 impl std::error::Error for DarkModeError {}
 
 #[cfg(windows)]

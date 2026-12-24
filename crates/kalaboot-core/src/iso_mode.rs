@@ -29,7 +29,7 @@ use crate::disk::{is_safe_target, Disk};
 use crate::error::KalabootError;
 use crate::format::{
     format_fat32_at, write_gpt, write_mbr, Fat32Writer, GptPartitionKind, FIRST_PARTITION_LBA,
-    GPT_FIRST_USABLE_LBA, SECTOR_SIZE as FORMAT_SECTOR_SIZE,
+    SECTOR_SIZE as FORMAT_SECTOR_SIZE,
 };
 use crate::iso::{analyse_iso, list_iso_files, IsoFileEntry};
 use crate::write::Progress;
@@ -167,9 +167,12 @@ pub fn write_iso_mode(
     let (part_start_lba, part_sectors) = if info.is_uefi_bootable {
         write_gpt(&target_path, GptPartitionKind::EfiSystem)?;
         let total_sectors = target_size / FORMAT_SECTOR_SIZE;
+        // The GPT partition starts at the 1 MiB boundary (LBA 2048);
+        // the filesystem must be formatted inside it, not at the
+        // GPT first usable LBA (34), which lies before the partition.
         (
-            GPT_FIRST_USABLE_LBA,
-            total_sectors - GPT_FIRST_USABLE_LBA - 33,
+            FIRST_PARTITION_LBA,
+            total_sectors - FIRST_PARTITION_LBA - 33,
         )
     } else {
         write_mbr(&target_path, 0x0C, true)?;
@@ -260,13 +263,13 @@ pub fn write_iso_mode_ntfs_with(
     #[cfg(not(windows))]
     {
         let _ = (iso, target, options, data_drive_letter, progress, cancel);
-        return Err(KalabootError::NotSupported(
+        Err(KalabootError::NotSupported(
             "NTFS ISO mode needs Windows: the NTFS data partition is formatted through the \
              Windows OS format path (format.com / FormatEx), which is not available on this \
              platform. The UEFI:NTFS bootloader (uefi-ntfs.img) is verified and ready, but \
              the format step cannot run here. Pick FAT32, or use DD mode for this image."
                 .to_string(),
-        ));
+        ))
     }
     #[cfg(windows)]
     {
@@ -379,6 +382,10 @@ fn write_iso_mode_ntfs_windows(
 /// Returns bytes copied. Unlike [`copy_files`] this writes plain
 /// files with `std::fs`, because the target is a mounted NTFS
 /// volume, not a FAT32 region.
+//
+// Only compiled where it is used: the Windows NTFS ISO-mode path
+// (`write_iso_mode_ntfs_windows`) and the round-trip test below.
+#[cfg(any(windows, test))]
 fn copy_iso_files_to_dir(
     iso: &Path,
     files: &[IsoFileEntry],
@@ -397,8 +404,7 @@ fn copy_iso_files_to_dir(
         progress(progress_for(&entry.path, done, total_bytes, started));
         let dest = root.join(&entry.path);
         if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| crate::error::io_with_path(e, parent))?;
+            std::fs::create_dir_all(parent).map_err(|e| crate::error::io_with_path(e, parent))?;
         }
         iso_file
             .seek(SeekFrom::Start(entry.extent * crate::iso::SECTOR_SIZE))
@@ -569,8 +575,8 @@ mod tests {
             &cancel,
         )
         .unwrap();
-        // The GPT partition starts at LBA 34.
-        let offset = GPT_FIRST_USABLE_LBA * FORMAT_SECTOR_SIZE;
+        // The GPT partition starts at LBA 2048 (1 MiB boundary).
+        let offset = FIRST_PARTITION_LBA * FORMAT_SECTOR_SIZE;
         let setup = fat32_read_file(&target, offset, "SETUP.EXE").unwrap();
         assert_eq!(setup, vec![0u8; 4]);
         let wim = fat32_read_file(&target, offset, "SOURCES/INSTALL.WIM").unwrap();
@@ -590,7 +596,7 @@ mod tests {
         opts.wue.bypass_tpm_secure_boot_ram = true;
         opts.wue.local_account_username = "Jubayer".to_string();
         write_iso_mode(&iso, &disk, &opts, &mut |_| {}, &cancel).unwrap();
-        let offset = GPT_FIRST_USABLE_LBA * FORMAT_SECTOR_SIZE;
+        let offset = FIRST_PARTITION_LBA * FORMAT_SECTOR_SIZE;
         let xml = fat32_read_file(&target, offset, "autounattend.xml").unwrap();
         let xml = String::from_utf8(xml).unwrap();
         assert!(xml.contains("BypassTPMCheck"));
@@ -611,7 +617,7 @@ mod tests {
             &cancel,
         )
         .unwrap();
-        let offset = GPT_FIRST_USABLE_LBA * FORMAT_SECTOR_SIZE;
+        let offset = FIRST_PARTITION_LBA * FORMAT_SECTOR_SIZE;
         assert!(fat32_read_file(&target, offset, "autounattend.xml").is_err());
     }
 
@@ -670,16 +676,9 @@ mod tests {
             file_system: IsoFileSystem::Ntfs,
             ..Default::default()
         };
-        let err = write_iso_mode_ntfs_with(
-            &iso,
-            &disk,
-            &opts,
-            Some(real),
-            None,
-            &mut |_| {},
-            &cancel,
-        )
-        .unwrap_err();
+        let err =
+            write_iso_mode_ntfs_with(&iso, &disk, &opts, Some(real), None, &mut |_| {}, &cancel)
+                .unwrap_err();
         let msg = format!("{err}");
         #[cfg(not(windows))]
         assert!(msg.contains("Windows"), "{msg}");
@@ -703,10 +702,7 @@ mod tests {
         let copied =
             copy_iso_files_to_dir(&iso, &files, &out, total, &mut |_| {}, &cancel).unwrap();
         assert_eq!(copied, total);
-        assert_eq!(
-            std::fs::read(out.join("SETUP.EXE")).unwrap(),
-            vec![0u8; 4]
-        );
+        assert_eq!(std::fs::read(out.join("SETUP.EXE")).unwrap(), vec![0u8; 4]);
         assert_eq!(
             std::fs::read(out.join("SOURCES/INSTALL.WIM")).unwrap(),
             vec![0u8; 8]

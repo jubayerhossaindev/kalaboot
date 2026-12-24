@@ -41,6 +41,7 @@ impl UpdateChannel {
             UpdateChannel::Test => "_test",
         }
     }
+    /// Human-readable channel name (`"release"`, `"beta"`, `"test"`).
     pub fn name(self) -> &'static str {
         match self {
             UpdateChannel::Release => "release",
@@ -52,10 +53,11 @@ impl UpdateChannel {
 
 /// A `major.minor.build` version triple, as Rufus stores it in
 /// `uint16_t version[3]` / `rufus_version[3]`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct RufusVersion(pub [u16; 3]);
 
 impl RufusVersion {
+    /// Build a version triple from its major, minor and build components.
     pub fn new(major: u16, minor: u16, build: u16) -> Self {
         RufusVersion([major, minor, build])
     }
@@ -100,12 +102,6 @@ pub struct UpdateInfo {
     pub platform_min: [u32; 2],
     pub download_url: Option<String>,
     pub release_notes: Option<String>,
-}
-
-impl Default for RufusVersion {
-    fn default() -> Self {
-        RufusVersion([0, 0, 0])
-    }
 }
 
 /// Sanitize a `.ver` file the way Rufus `parse_update` does: characters
@@ -411,12 +407,14 @@ pub struct HttpResponse {
 }
 
 impl HttpResponse {
+    /// Return the value of the first header with this name (case-insensitive), if present.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(name))
             .map(|(_, v)| v.as_str())
     }
+    /// `true` when the response status is 200 OK.
     pub fn is_success(&self) -> bool {
         self.status == 200
     }
@@ -481,6 +479,7 @@ pub struct StdHttpTransport {
 }
 
 impl StdHttpTransport {
+    /// Create a transport with the default timeouts (10 s connect, 30 s read).
     pub fn new() -> Self {
         StdHttpTransport {
             connect_timeout_ms: 10_000,
@@ -726,121 +725,121 @@ impl HttpTransport for WinHttpTransport {
 /// [`HttpTransport::get_range`] on Windows.
 #[cfg(windows)]
 fn winhttp_get(req: &DownloadRequest, range_start: Option<u64>) -> Result<HttpResponse, String> {
-        use windows::core::PCWSTR;
-        use windows::Win32::Networking::WinHttp::*;
-        let (scheme, host, port, path) = split_url(&req.url).ok_or("bad URL")?;
-        let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
-        let agent = wide(&req.user_agent);
-        let host_w = wide(&host);
-        let path_w = wide(&path);
-        unsafe {
-            let session = WinHttpOpen(
-                PCWSTR(agent.as_ptr()),
-                WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                PCWSTR::null(),
-                PCWSTR::null(),
-                0,
-            );
-            if session.is_null() {
-                return Err("WinHttpOpen failed".to_string());
-            }
-            let result = (|| -> Result<HttpResponse, String> {
-                WinHttpSetTimeouts(session, 10_000, 10_000, 30_000, 30_000)
-                    .map_err(|e| format!("WinHttpSetTimeouts: {e}"))?;
-                let conn = WinHttpConnect(session, PCWSTR(host_w.as_ptr()), port, 0);
-                if conn.is_null() {
-                    return Err(format!("WinHttpConnect to {host}:{port} failed"));
-                }
-                let request = (|| -> Result<*mut core::ffi::c_void, String> {
-                    let flags = if scheme == "https" {
-                        WINHTTP_FLAG_SECURE
-                    } else {
-                        WINHTTP_OPEN_REQUEST_FLAGS(0)
-                    } | WINHTTP_FLAG_REFRESH;
-                    let r = WinHttpOpenRequest(
-                        conn,
-                        PCWSTR(wide("GET").as_ptr()),
-                        PCWSTR(path_w.as_ptr()),
-                        PCWSTR::null(),
-                        PCWSTR::null(),
-                        std::ptr::null(),
-                        flags,
-                    );
-                    if r.is_null() {
-                        return Err(format!("WinHttpOpenRequest for {} failed", req.url));
-                    }
-                    Ok(r)
-                })();
-                let request = match request {
-                    Ok(r) => r,
-                    Err(e) => {
-                        let _ = WinHttpCloseHandle(conn);
-                        return Err(e);
-                    }
-                };
-                let outcome = (|| -> Result<HttpResponse, String> {
-                    if req.is_github_api {
-                        let h = wide(GITHUB_RAW_ACCEPT);
-                        WinHttpAddRequestHeaders(request, &h, WINHTTP_ADDREQ_FLAG_ADD)
-                            .map_err(|e| format!("WinHttpAddRequestHeaders: {e}"))?;
-                    }
-                    if let Some(start) = range_start {
-                        let h = wide(&format!("Range: bytes={start}-"));
-                        WinHttpAddRequestHeaders(request, &h, WINHTTP_ADDREQ_FLAG_ADD)
-                            .map_err(|e| format!("WinHttpAddRequestHeaders: {e}"))?;
-                    }
-                    let hdrs = wide("Accept-Encoding: identity");
-                    WinHttpSendRequest(request, Some(&hdrs), None, 0, 0, 0)
-                        .map_err(|e| format!("WinHttpSendRequest: {e}"))?;
-                    WinHttpReceiveResponse(request, std::ptr::null_mut())
-                        .map_err(|e| format!("WinHttpReceiveResponse: {e}"))?;
-                    let mut status: u32 = 0;
-                    let mut len = std::mem::size_of::<u32>() as u32;
-                    WinHttpQueryHeaders(
-                        request,
-                        WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                        PCWSTR::null(),
-                        Some(&mut status as *mut u32 as *mut core::ffi::c_void),
-                        &mut len,
-                        std::ptr::null_mut(),
-                    )
-                    .map_err(|e| format!("WinHttpQueryHeaders status: {e}"))?;
-                    let mut body = Vec::new();
-                    loop {
-                        let mut avail: u32 = 0;
-                        WinHttpQueryDataAvailable(request, &mut avail)
-                            .map_err(|e| format!("WinHttpQueryDataAvailable: {e}"))?;
-                        if avail == 0 {
-                            break;
-                        }
-                        let mut buf = vec![0u8; avail as usize];
-                        let mut read: u32 = 0;
-                        WinHttpReadData(
-                            request,
-                            buf.as_mut_ptr() as *mut core::ffi::c_void,
-                            avail,
-                            &mut read,
-                        )
-                        .map_err(|e| format!("WinHttpReadData: {e}"))?;
-                        if read == 0 {
-                            break;
-                        }
-                        buf.truncate(read as usize);
-                        body.extend_from_slice(&buf);
-                    }
-                    Ok(HttpResponse {
-                        status: status as u16,
-                        headers: Vec::new(),
-                        body,
-                    })
-                })();
-                let _ = WinHttpCloseHandle(request);
-                let _ = WinHttpCloseHandle(conn);
-                outcome
-            })();
-            let _ = WinHttpCloseHandle(session);
-            result
+    use windows::core::PCWSTR;
+    use windows::Win32::Networking::WinHttp::*;
+    let (scheme, host, port, path) = split_url(&req.url).ok_or("bad URL")?;
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    let agent = wide(&req.user_agent);
+    let host_w = wide(&host);
+    let path_w = wide(&path);
+    unsafe {
+        let session = WinHttpOpen(
+            PCWSTR(agent.as_ptr()),
+            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            0,
+        );
+        if session.is_null() {
+            return Err("WinHttpOpen failed".to_string());
         }
+        let result = (|| -> Result<HttpResponse, String> {
+            WinHttpSetTimeouts(session, 10_000, 10_000, 30_000, 30_000)
+                .map_err(|e| format!("WinHttpSetTimeouts: {e}"))?;
+            let conn = WinHttpConnect(session, PCWSTR(host_w.as_ptr()), port, 0);
+            if conn.is_null() {
+                return Err(format!("WinHttpConnect to {host}:{port} failed"));
+            }
+            let request = (|| -> Result<*mut core::ffi::c_void, String> {
+                let flags = if scheme == "https" {
+                    WINHTTP_FLAG_SECURE
+                } else {
+                    WINHTTP_OPEN_REQUEST_FLAGS(0)
+                } | WINHTTP_FLAG_REFRESH;
+                let r = WinHttpOpenRequest(
+                    conn,
+                    PCWSTR(wide("GET").as_ptr()),
+                    PCWSTR(path_w.as_ptr()),
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    std::ptr::null(),
+                    flags,
+                );
+                if r.is_null() {
+                    return Err(format!("WinHttpOpenRequest for {} failed", req.url));
+                }
+                Ok(r)
+            })();
+            let request = match request {
+                Ok(r) => r,
+                Err(e) => {
+                    let _ = WinHttpCloseHandle(conn);
+                    return Err(e);
+                }
+            };
+            let outcome = (|| -> Result<HttpResponse, String> {
+                if req.is_github_api {
+                    let h = wide(GITHUB_RAW_ACCEPT);
+                    WinHttpAddRequestHeaders(request, &h, WINHTTP_ADDREQ_FLAG_ADD)
+                        .map_err(|e| format!("WinHttpAddRequestHeaders: {e}"))?;
+                }
+                if let Some(start) = range_start {
+                    let h = wide(&format!("Range: bytes={start}-"));
+                    WinHttpAddRequestHeaders(request, &h, WINHTTP_ADDREQ_FLAG_ADD)
+                        .map_err(|e| format!("WinHttpAddRequestHeaders: {e}"))?;
+                }
+                let hdrs = wide("Accept-Encoding: identity");
+                WinHttpSendRequest(request, Some(&hdrs), None, 0, 0, 0)
+                    .map_err(|e| format!("WinHttpSendRequest: {e}"))?;
+                WinHttpReceiveResponse(request, std::ptr::null_mut())
+                    .map_err(|e| format!("WinHttpReceiveResponse: {e}"))?;
+                let mut status: u32 = 0;
+                let mut len = std::mem::size_of::<u32>() as u32;
+                WinHttpQueryHeaders(
+                    request,
+                    WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                    PCWSTR::null(),
+                    Some(&mut status as *mut u32 as *mut core::ffi::c_void),
+                    &mut len,
+                    std::ptr::null_mut(),
+                )
+                .map_err(|e| format!("WinHttpQueryHeaders status: {e}"))?;
+                let mut body = Vec::new();
+                loop {
+                    let mut avail: u32 = 0;
+                    WinHttpQueryDataAvailable(request, &mut avail)
+                        .map_err(|e| format!("WinHttpQueryDataAvailable: {e}"))?;
+                    if avail == 0 {
+                        break;
+                    }
+                    let mut buf = vec![0u8; avail as usize];
+                    let mut read: u32 = 0;
+                    WinHttpReadData(
+                        request,
+                        buf.as_mut_ptr() as *mut core::ffi::c_void,
+                        avail,
+                        &mut read,
+                    )
+                    .map_err(|e| format!("WinHttpReadData: {e}"))?;
+                    if read == 0 {
+                        break;
+                    }
+                    buf.truncate(read as usize);
+                    body.extend_from_slice(&buf);
+                }
+                Ok(HttpResponse {
+                    status: status as u16,
+                    headers: Vec::new(),
+                    body,
+                })
+            })();
+            let _ = WinHttpCloseHandle(request);
+            let _ = WinHttpCloseHandle(conn);
+            outcome
+        })();
+        let _ = WinHttpCloseHandle(session);
+        result
+    }
 }
 
 /// Pick the real transport for this platform — WinHTTP on Windows
@@ -1064,8 +1063,8 @@ pub fn download_resumable<T: HttpTransport + ?Sized>(
     if let Some(total) = expected_total {
         if existing == total && total > 0 {
             if let Some(sha) = expected_sha256 {
-                let actual = crate::hash::sha256_file(dest, &mut |_, _| {})
-                    .map_err(|e| e.to_string())?;
+                let actual =
+                    crate::hash::sha256_file(dest, &mut |_, _| {}).map_err(|e| e.to_string())?;
                 if !actual.eq_ignore_ascii_case(sha) {
                     return Err(format!(
                         "downloaded file '{}' is complete ({total} bytes) but its SHA-256 does not match: expected {sha}, got {actual}; delete the file to re-download",
@@ -1107,9 +1106,7 @@ pub fn download_resumable<T: HttpTransport + ?Sized>(
         };
         if (300..400).contains(&response.status) {
             let Some(loc) = response.header("Location").map(str::to_string) else {
-                return Err(format!(
-                    "redirect without Location downloading '{current}'"
-                ));
+                return Err(format!("redirect without Location downloading '{current}'"));
             };
             if is_downgraded_request(&loc) && current.starts_with("https://") {
                 return Err(format!("refusing https->http redirect to {loc}"));
@@ -1217,8 +1214,7 @@ pub fn download_resumable<T: HttpTransport + ?Sized>(
         ));
     }
     if let Some(sha) = expected_sha256 {
-        let actual =
-            crate::hash::sha256_file(dest, &mut |_, _| {}).map_err(|e| e.to_string())?;
+        let actual = crate::hash::sha256_file(dest, &mut |_, _| {}).map_err(|e| e.to_string())?;
         if !actual.eq_ignore_ascii_case(sha) {
             return Err(format!(
                 "SHA-256 mismatch for {url}: expected {sha}, got {actual}"
@@ -1273,6 +1269,7 @@ pub fn download_and_verify_sha256<T: HttpTransport>(
 }
 
 mod hex {
+    /// SHA-256 of `data`, hex-encoded (lowercase).
     pub fn encode_sha256(data: &[u8]) -> String {
         use sha2::Digest;
         let mut h = sha2::Sha256::new();
@@ -1291,6 +1288,27 @@ pub struct UpdateCheckOutcome {
     pub filename: String,
 }
 
+/// Inputs for [`check_for_updates_with_transport`]: the running
+/// version, the target arch / Windows version the `.ver` filename
+/// chain is built from, and the check options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpdateCheckParams<'a> {
+    /// The running version.
+    pub current: RufusVersion,
+    /// Target architecture, e.g. `"x64"`.
+    pub arch: &'a str,
+    /// Windows major version (10 for Windows 10/11).
+    pub win_major: u32,
+    /// Windows minor version.
+    pub win_minor: u32,
+    /// Also try the beta/test channels after release.
+    pub include_betas: bool,
+    /// Mirror Rufus' forced check.
+    pub force: bool,
+    /// `User-Agent` header sent with the `.ver` download.
+    pub user_agent: &'a str,
+}
+
 /// Rufus `CheckForUpdatesThread` over any transport: try the channels
 /// in order (release, then beta/test when `include_betas`), each with
 /// the filename fallback chain, download the first `.ver` file that
@@ -1298,14 +1316,17 @@ pub struct UpdateCheckOutcome {
 /// version; `force` mirrors Rufus' forced check.
 pub fn check_for_updates_with_transport<T: HttpTransport + ?Sized>(
     transport: &T,
-    current: RufusVersion,
-    arch: &str,
-    win_major: u32,
-    win_minor: u32,
-    include_betas: bool,
-    force: bool,
-    user_agent: &str,
+    params: UpdateCheckParams<'_>,
 ) -> UpdateCheckOutcome {
+    let UpdateCheckParams {
+        current,
+        arch,
+        win_major,
+        win_minor,
+        include_betas,
+        force,
+        user_agent,
+    } = params;
     let channels: &[UpdateChannel] = if include_betas {
         &[
             UpdateChannel::Release,
@@ -1353,13 +1374,15 @@ pub fn check_for_updates(
     let t = default_transport();
     check_for_updates_with_transport(
         t.as_ref(),
-        current,
-        arch,
-        win_major,
-        win_minor,
-        include_betas,
-        force,
-        user_agent,
+        UpdateCheckParams {
+            current,
+            arch,
+            win_major,
+            win_minor,
+            include_betas,
+            force,
+            user_agent,
+        },
     )
 }
 
@@ -1704,13 +1727,15 @@ mod tests {
         let t = mock_ver_transport();
         let out = check_for_updates_with_transport(
             &t,
-            RufusVersion([4, 9, 2262]),
-            "x64",
-            10,
-            0,
-            false,
-            false,
-            "Rufus/4.9.2262 (Windows NT 10.0)",
+            UpdateCheckParams {
+                current: RufusVersion([4, 9, 2262]),
+                arch: "x64",
+                win_major: 10,
+                win_minor: 0,
+                include_betas: false,
+                force: false,
+                user_agent: "Rufus/4.9.2262 (Windows NT 10.0)",
+            },
         );
         assert!(out.found_new_version);
         assert_eq!(out.info.version, RufusVersion([4, 10, 2262]));
@@ -1718,13 +1743,15 @@ mod tests {
         // Same version -> no update; empty transport -> no update.
         let out = check_for_updates_with_transport(
             &t,
-            RufusVersion([4, 10, 2262]),
-            "x64",
-            10,
-            0,
-            false,
-            false,
-            "Rufus/4.10.2262 (Windows NT 10.0)",
+            UpdateCheckParams {
+                current: RufusVersion([4, 10, 2262]),
+                arch: "x64",
+                win_major: 10,
+                win_minor: 0,
+                include_betas: false,
+                force: false,
+                user_agent: "Rufus/4.10.2262 (Windows NT 10.0)",
+            },
         );
         assert!(!out.found_new_version);
         let empty = MockTransport {
@@ -1732,13 +1759,15 @@ mod tests {
         };
         let out = check_for_updates_with_transport(
             &empty,
-            RufusVersion([4, 9, 2262]),
-            "x64",
-            10,
-            0,
-            false,
-            false,
-            "x",
+            UpdateCheckParams {
+                current: RufusVersion([4, 9, 2262]),
+                arch: "x64",
+                win_major: 10,
+                win_minor: 0,
+                include_betas: false,
+                force: false,
+                user_agent: "x",
+            },
         );
         assert!(!out.found_new_version);
         assert!(out.filename.is_empty());
@@ -2040,10 +2069,7 @@ mod tests {
             resume_state(&dest, Some(11)),
             ResumeState::Partial { size: 5 }
         );
-        assert_eq!(
-            resume_state(&dest, None),
-            ResumeState::Partial { size: 5 }
-        );
+        assert_eq!(resume_state(&dest, None), ResumeState::Partial { size: 5 });
         std::fs::write(&dest, b"hello world").unwrap();
         assert_eq!(
             resume_state(&dest, Some(11)),
@@ -2208,12 +2234,9 @@ mod tests {
         let handle = run_local_server(listener, 2);
         let t = StdHttpTransport::new();
         // Direct Range GET: 206 + the tail.
-        let req = build_download_request(
-            &format!("http://127.0.0.1:{port}/range.bin"),
-            None,
-            "test",
-        )
-        .unwrap();
+        let req =
+            build_download_request(&format!("http://127.0.0.1:{port}/range.bin"), None, "test")
+                .unwrap();
         let resp = t.get_range(&req, 60).unwrap();
         assert_eq!(resp.status, 206);
         assert_eq!(resp.body.len(), 4);

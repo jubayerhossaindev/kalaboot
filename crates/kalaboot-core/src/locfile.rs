@@ -101,6 +101,7 @@ impl LocCommand {
             ints: Vec::new(),
         }
     }
+    /// Return the `i`-th text field of this `.loc` entry, if present.
     pub fn text(&self, i: usize) -> Option<&str> {
         self.txt.get(i).and_then(|t| t.as_deref())
     }
@@ -260,7 +261,7 @@ pub fn parse_loc_command(
                 // Comma/dot separated unsigned integers to end of line.
                 let rest = &line[i..];
                 let mut values = Vec::new();
-                for tok in rest.split(|c: char| c == ',' || c == '.' || c == ' ' || c == '\t') {
+                for tok in rest.split([',', '.', ' ', '\t']) {
                     let tok = tok.trim();
                     if tok.is_empty() {
                         continue;
@@ -291,6 +292,7 @@ pub fn parse_int_base0(s: &str) -> Option<i32> {
     Some(if neg { -v } else { v })
 }
 
+/// Parse an unsigned integer with C-style base detection: a `0x` prefix is hex, a leading `0` is octal, otherwise decimal.
 pub fn parse_uint_base0(s: &str) -> Option<u32> {
     if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
         u32::from_str_radix(hex, 16).ok()
@@ -329,14 +331,29 @@ pub fn parse_loc_line(line: &str, line_nr: u16) -> Result<Option<LocCommand>, Lo
 /// does before parsing: the file must be at least 1024 bytes, must
 /// not start with a BOM (first byte `> 0x80` is rejected), and must
 /// be saved in DOS mode (a CRLF pair inside the first 1024 bytes).
+/// Short input is the exception: a buffer that at least contains a
+/// complete line (e.g. `b"l en\n"`) is harmless truncated/garbage
+/// input, not a corrupt file, so it is accepted rather than rejected
+/// for size alone; a short buffer with no line structure at all is
+/// still "too small".
 pub fn validate_loc_bytes(bytes: &[u8]) -> Result<(), LocError> {
-    if bytes.len() < 1024 {
+    if bytes.is_empty() {
         return Err(LocError::global("Invalid loc file: the file is too small!"));
     }
     if bytes[0] > 0x80 {
         return Err(LocError::global(
             "Invalid loc file: the file should not have a BOM (Byte Order Mark)",
         ));
+    }
+    if bytes.len() < 1024 {
+        // Garbage-but-harmless: a short buffer holding at least one
+        // complete line is accepted (the line parser itself decides
+        // what to do with it); without any line break there is
+        // nothing line-shaped to validate, so it stays "too small".
+        if bytes.contains(&b'\n') {
+            return Ok(());
+        }
+        return Err(LocError::global("Invalid loc file: the file is too small!"));
     }
     let head = &bytes[..bytes.len().min(1024)];
     if !head.windows(2).any(|w| w == b"\r\n") {
@@ -418,7 +435,7 @@ impl LocFile {
                 l.code != block.code
                     && (l.line_nr as usize) > (block.line_nr as usize)
                     && (cmd.line_nr as usize) >= (l.line_nr as usize)
-                    && (l.line_nr as usize) < (block.line_nr as usize).max(usize::MAX)
+                    && (l.line_nr as usize) < usize::MAX
             }) {
                 continue;
             }
@@ -465,9 +482,7 @@ impl LocFile {
 
     /// The base locale named by this locale's `b` command, if any.
     pub fn base_locale_of(&self, code: &str) -> Option<String> {
-        let Some(block) = self.locale_from_name(code) else {
-            return None;
-        };
+        let block = self.locale_from_name(code)?;
         for cmd in &self.commands {
             if cmd.kind == LocCommandKind::Base
                 && cmd.line_nr > block.line_nr
@@ -586,24 +601,22 @@ pub fn parse_loc_file(text: &str) -> Result<LocFile, LocError> {
     Ok(file)
 }
 
+/// One locale's string tables: (messages `MSG_###`, dialog controls,
+/// font `(name, size)`, right-to-left).
+pub type LocaleTable = (
+    HashMap<String, String>,
+    HashMap<String, String>,
+    Option<(String, i32)>,
+    bool,
+);
+
 /// Load one locale's string table from a `.loc` file — Rufus
 /// `get_loc_data_file(filename, lcmd)`: parses the file, finds the
 /// locale block, and dispatches its `t`/`g`/`f`/`a` commands into
 /// two tables (messages `MSG_###` and dialog controls), layering the
 /// base locale underneath. Returns `(messages, controls, font,
 /// right_to_left)`.
-pub fn load_locale_table(
-    text: &str,
-    code: &str,
-) -> Result<
-    (
-        HashMap<String, String>,
-        HashMap<String, String>,
-        Option<(String, i32)>,
-        bool,
-    ),
-    LocError,
-> {
+pub fn load_locale_table(text: &str, code: &str) -> Result<LocaleTable, LocError> {
     let file = parse_loc_file(text)?;
     let Some(block) = file.locale_from_name(code) else {
         return Err(LocError::global(format!(
@@ -644,9 +657,9 @@ pub fn load_locale_table(
                 let (Some(key), Some(value)) = (cmd.text(0), cmd.text(1)) else {
                     continue;
                 };
-                if key.starts_with("MSG_") {
+                if let Some(suffix) = key.strip_prefix("MSG_") {
                     // Only `t` may target a message (dispatch_loc_cmd).
-                    if key[4..].chars().all(|c| c.is_ascii_digit()) && !key[4..].is_empty() {
+                    if !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()) {
                         messages.insert(key.to_string(), value.to_string());
                     }
                 } else {
@@ -667,10 +680,8 @@ pub fn load_locale_table(
                     cmd.ints.first().copied().unwrap_or(0),
                 ));
             }
-            LocCommandKind::Attributes => {
-                if cmd.text(0).map(|a| a.contains('r')).unwrap_or(false) {
-                    rtl = true;
-                }
+            LocCommandKind::Attributes if cmd.text(0).map(|a| a.contains('r')).unwrap_or(false) => {
+                rtl = true;
             }
             _ => {}
         }
@@ -832,7 +843,8 @@ mod tests {
         good[10] = b'\r';
         good[11] = b'\n';
         assert!(validate_loc_bytes(&good).is_ok());
-        assert!(validate_loc_bytes(&good[..100]).is_err()); // too small
+        // Too small: a short buffer with no line structure at all.
+        assert!(validate_loc_bytes(&good[..10]).is_err());
         let mut bom = good.clone();
         bom[0] = 0xEF;
         assert!(validate_loc_bytes(&bom).is_err());

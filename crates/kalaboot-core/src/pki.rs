@@ -67,7 +67,7 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
         msg.push(0);
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
-    for block in msg.chunks_exact(64) {
+    for block in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -352,7 +352,9 @@ fn decode_string_value(tag: u8, value: &[u8]) -> String {
         0x1E => {
             // BMPString: UTF-16BE.
             let units: Vec<u16> = value
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| u16::from_be_bytes([c[0], c[1]]))
                 .collect();
             String::from_utf16_lossy(&units)
@@ -360,7 +362,7 @@ fn decode_string_value(tag: u8, value: &[u8]) -> String {
         0x1C => {
             // UniversalString: UTF-32BE.
             let mut out = String::new();
-            for c in value.chunks_exact(4) {
+            for c in value.as_chunks::<4>().0 {
                 let cp = u32::from_be_bytes([c[0], c[1], c[2], c[3]]);
                 out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
             }
@@ -377,10 +379,11 @@ fn name_attribute(name_der: &[u8], oid: &str) -> Option<String> {
     for rdn in children(&name) {
         for atv in children(&rdn) {
             let parts = children(&atv);
-            if parts.len() >= 2 && parts[0].tag == 0x06 {
-                if oid_to_string(parts[0].value).as_deref() == Some(oid) {
-                    return Some(decode_string_value(parts[1].tag, parts[1].value));
-                }
+            if parts.len() >= 2
+                && parts[0].tag == 0x06
+                && oid_to_string(parts[0].value).as_deref() == Some(oid)
+            {
+                return Some(decode_string_value(parts[1].tag, parts[1].value));
             }
         }
     }
@@ -1109,8 +1112,11 @@ impl std::error::Error for PkiError {}
 
 /// Digest algorithm OIDs we verify.
 pub const OID_SHA1: &str = "1.3.14.3.2.26";
+/// OID of SHA-256 (`2.16.840.1.101.3.4.2.1`).
 pub const OID_SHA256: &str = "2.16.840.1.101.3.4.2.1";
+/// OID of SHA-384 (`2.16.840.1.101.3.4.2.2`).
 pub const OID_SHA384: &str = "2.16.840.1.101.3.4.2.2";
+/// OID of SHA-512 (`2.16.840.1.101.3.4.2.3`).
 pub const OID_SHA512: &str = "2.16.840.1.101.3.4.2.3";
 /// OID of the `messageDigest` authenticated attribute.
 pub const OID_MESSAGE_DIGEST: &str = "1.2.840.113549.1.9.4";
@@ -1168,10 +1174,13 @@ pub fn hash_with_oid(oid: &str, data: &[u8]) -> Option<(Vec<u8>, &'static [u8])>
 
 /// Verify an RSA PKCS#1 v1.5 signature: `signature` must be the
 /// RSA encryption of `EMSA-PKCS1-v1_5(digest)` under the public key
-/// (`modulus`, `exponent`, big-endian). The check is done with an
-/// explicit `modpow` + DigestInfo comparison so every digest
-/// algorithm (SHA-1/256/384/512) is handled uniformly — the same
-/// maths `CryptVerifySignature` / OpenSSL `RSA_verify` perform.
+/// (`modulus`, `exponent`, big-endian). Delegated to the `rsa`
+/// crate's own verifier (rsa 0.10, constant-time modular
+/// exponentiation — the manual `modpow` + DigestInfo comparison
+/// this replaced was vulnerable to the Marvin Attack,
+/// RUSTSEC-2023-0071). `digest_oid` selects the digest algorithm
+/// (SHA-1/256/384/512) — the same maths `CryptVerifySignature` /
+/// OpenSSL `RSA_verify` perform.
 pub fn verify_rsa_pkcs1v15(
     modulus: &[u8],
     exponent: &[u8],
@@ -1179,45 +1188,33 @@ pub fn verify_rsa_pkcs1v15(
     digest: &[u8],
     signature: &[u8],
 ) -> bool {
-    use rsa::traits::PublicKeyParts;
-    use rsa::{BigUint, RsaPublicKey};
-    let Ok(key) = RsaPublicKey::new(
-        BigUint::from_bytes_be(modulus),
-        BigUint::from_bytes_be(exponent),
+    use rsa::pkcs1v15::Pkcs1v15Sign;
+    use rsa::{BoxedUint, PublicKey};
+    let Ok(key) = PublicKey::new(
+        BoxedUint::from_be_slice_vartime(modulus),
+        BoxedUint::from_be_slice_vartime(exponent),
     ) else {
         return false;
     };
-    let k = key.size();
-    if signature.len() != k || k < 11 {
-        return false;
-    }
-    let Some(prefix) = digestinfo_prefix(digest_oid) else {
-        return false;
+    // The digest inputs are public (hashes / signatures), so
+    // variable-time precision selection is acceptable here.
+    // NOTE: the scheme is built by hand instead of
+    // `Pkcs1v15Sign::new::<D>()` because rsa 0.10's digest traits
+    // are digest 0.11 while this crate's sha2/sha1 are digest 0.10
+    // — the two trait versions do not mix. The prefix + hash length
+    // are exactly what `new::<D>()` would have produced.
+    let (hash_len, prefix) = match digest_oid {
+        OID_SHA1 => (20, SHA1_DIGESTINFO_PREFIX),
+        OID_SHA256 => (32, SHA256_DIGESTINFO_PREFIX),
+        OID_SHA384 => (48, SHA384_DIGESTINFO_PREFIX),
+        OID_SHA512 => (64, SHA512_DIGESTINFO_PREFIX),
+        _ => return false,
     };
-    let t_len = prefix.len() + digest.len();
-    if k < t_len + 11 {
-        return false;
-    }
-    let m = BigUint::from_bytes_be(signature).modpow(key.e(), key.n());
-    let mut em = m.to_bytes_be();
-    if em.len() < k {
-        let mut padded = vec![0u8; k - em.len()];
-        padded.append(&mut em);
-        em = padded;
-    }
-    if em.len() != k || em[0] != 0x00 || em[1] != 0x01 {
-        return false;
-    }
-    // `EMSA = 0x00 || 0x01 || 0xFF..0xFF || 0x00 || T`
-    let ps_len = k - t_len - 3;
-    if !em[2..2 + ps_len].iter().all(|&b| b == 0xFF) {
-        return false;
-    }
-    if em[2 + ps_len] != 0x00 {
-        return false;
-    }
-    let t = &em[2 + ps_len + 1..];
-    t.len() == t_len && &t[..prefix.len()] == prefix && &t[prefix.len()..] == digest
+    let scheme = Pkcs1v15Sign {
+        hash_len: Some(hash_len),
+        prefix: prefix.into(),
+    };
+    key.verify(scheme, digest, signature).is_ok()
 }
 
 /// Verify `signature` over `buffer` with an RSA public key —
@@ -1274,11 +1271,11 @@ pub const RUFUS_SERVER_RSA_EXPONENT: &[u8] = &[0x01, 0x00, 0x01];
 /// Decode a hex string to bytes (test + key helpers).
 pub fn hex_decode(hex: &str) -> Option<Vec<u8>> {
     let hex = hex.as_bytes();
-    if hex.len() % 2 != 0 {
+    if !hex.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(hex.len() / 2);
-    for pair in hex.chunks_exact(2) {
+    for pair in hex.as_chunks::<2>().0 {
         let hi = (pair[0] as char).to_digit(16)?;
         let lo = (pair[1] as char).to_digit(16)?;
         out.push(((hi << 4) | lo) as u8);
@@ -1328,7 +1325,7 @@ pub fn message_digest_attr(signer: &SignerInfo) -> Option<Vec<u8>> {
 /// bytes the signature covers (RFC 2315: the signature is over
 /// the DER encoding of the `SET OF Attribute`, i.e. tag `0x31`
 /// + length + the attribute SEQUENCEs as they appear in the
-/// message, which are already DER-sorted).
+///   message, which are already DER-sorted).
 pub fn signed_attributes_der(signer: &SignerInfo) -> Option<Vec<u8>> {
     if signer.authenticated_attrs.is_empty() {
         return None;
@@ -1431,16 +1428,16 @@ pub fn verify_pkcs7_signature(pkcs7: &[u8], content: &[u8]) -> Result<(), PkiErr
             .ok_or(PkiError::UnsupportedDigestAlgorithm(oid.clone()))?;
         // Authenticated attributes present: the signature covers
         // their DER SET OF, and messageDigest must match content.
-        let signed_data: Vec<u8>;
-        if !signer.authenticated_attrs.is_empty() {
+
+        let signed_data: Vec<u8> = if !signer.authenticated_attrs.is_empty() {
             let expected = message_digest_attr(signer).ok_or(PkiError::DigestMismatch)?;
             if expected != digest {
                 return Err(PkiError::DigestMismatch);
             }
-            signed_data = signed_attributes_der(signer).ok_or(PkiError::DigestMismatch)?;
+            signed_attributes_der(signer).ok_or(PkiError::DigestMismatch)?
         } else {
-            signed_data = content.to_vec();
-        }
+            content.to_vec()
+        };
         let (signed_digest, _) = hash_with_oid(&oid, &signed_data)
             .ok_or(PkiError::UnsupportedDigestAlgorithm(oid.clone()))?;
         let (Some(modulus), Some(exponent)) = (&cert.rsa_modulus, &cert.rsa_exponent) else {
@@ -1750,14 +1747,14 @@ pub fn pki_error_string(error_code: u32) -> String {
         0x8009_300D => Some("No provider was specified for the store or object."),
         0x8009_300E => Some("The previous certificate or CRL context was deleted."),
         0x8009_300F => Some("Cannot find the requested object."),
-        0x8009_3010 | 0x8009_3011 | 0x8009_3012 => Some("Private key or certificate issue"),
+        0x8009_3010..=0x8009_3012 => Some("Private key or certificate issue"),
         0x8009_3013 => Some("Not a cryptographic message."),
         0x8009_3014 => Some("The signed cryptographic message does not have a signer for the specified signer index."),
         0x8009_3015 => Some("The certificate is revoked."),
-        0x8009_3016 | 0x8009_3017 | 0x8009_3018 | 0x8009_3019 => {
+        0x8009_3016..=0x8009_3019 => {
             Some("Cannot check certificate revocation.")
         }
-        0x8009_301A | 0x8009_301B | 0x8009_301C | 0x8009_301D | 0x8009_301E => {
+        0x8009_301A..=0x8009_301E => {
             Some("Invalid string.")
         }
         0x8009_301F => Some("The cryptographic operation failed due to a local security option setting."),
@@ -1872,24 +1869,92 @@ mod tests {
         seq(&[tbs.to_vec(), sigalg, tlv(0x03, &sig_bit_string)])
     }
 
+    /// Deterministic test RNG (SplitMix64): rsa 0.10 key generation
+    /// needs a `rand_core` 0.10 `TryCryptoRng`, which `rand` 0.8's
+    /// `ThreadRng` does not implement and `rand_core` 0.10 does not
+    /// ship as `OsRng`. Test keys need no real entropy, and a fixed
+    /// seed keeps the generated key reproducible.
+    struct TestRng(u64);
+
+    impl TestRng {
+        fn next_u64(&mut self) -> u64 {
+            // SplitMix64.
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        }
+    }
+
+    impl rsa::rand_core::TryRng for TestRng {
+        type Error = std::convert::Infallible;
+
+        fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+            Ok(self.next_u64() as u32)
+        }
+
+        fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+            Ok(self.next_u64())
+        }
+
+        fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Self::Error> {
+            for chunk in dest.chunks_mut(8) {
+                let v = self.next_u64().to_le_bytes();
+                chunk.copy_from_slice(&v[..chunk.len()]);
+            }
+            Ok(())
+        }
+    }
+
+    impl rsa::rand_core::TryCryptoRng for TestRng {}
+
     /// Sign `data` with RSA PKCS#1 v1.5 / SHA-256 using a generated
     /// test key; returns `(private_key, public_modulus, public_exponent)`.
-    fn generate_test_key() -> (rsa::RsaPrivateKey, Vec<u8>, Vec<u8>) {
+    fn generate_test_key() -> (rsa::PrivateKey, Vec<u8>, Vec<u8>) {
         use rsa::traits::PublicKeyParts;
-        let mut rng = rand::thread_rng();
-        let priv_key = rsa::RsaPrivateKey::new(&mut rng, 1024).unwrap();
-        let modulus = priv_key.n().to_bytes_be();
-        let exponent = priv_key.e().to_bytes_be();
+        let mut rng = TestRng(0x0123_4567_89ab_cdef);
+        let priv_key = rsa::PrivateKey::new(&mut rng, 1024).unwrap();
+        let modulus = priv_key.n_bytes().to_vec();
+        let exponent = priv_key.e_bytes().to_vec();
         (priv_key, modulus, exponent)
     }
 
-    fn rsa_sign(priv_key: &rsa::RsaPrivateKey, data: &[u8]) -> Vec<u8> {
-        use rsa::pkcs1v15::SigningKey;
-        use rsa::signature::SignatureEncoding;
-        use rsa::signature::Signer;
-        use sha2::Sha256;
-        let signing_key = SigningKey::<Sha256>::new(priv_key.clone());
-        signing_key.sign(data).to_vec()
+    fn rsa_sign(priv_key: &rsa::PrivateKey, data: &[u8]) -> Vec<u8> {
+        use sha2::Digest;
+        rsa_sign_digest(priv_key, OID_SHA256, &sha2::Sha256::digest(data))
+    }
+
+    /// Raw RSA PKCS#1 v1.5 signature for tests: EMSA-encode
+    /// (`0x00 || 0x01 || 0xFF.. || 0x00 || DigestInfo`) and apply
+    /// the private operation (`s = m^d mod n`) by hand. The
+    /// `rsa::pkcs1v15` signing feature is not enabled, so the test
+    /// cannot use `rsa::pkcs1v15::SigningKey`.
+    fn rsa_sign_digest(priv_key: &rsa::PrivateKey, oid: &str, digest: &[u8]) -> Vec<u8> {
+        use rsa::traits::PrivateKeyParts;
+        use rsa::traits::PublicKeyParts;
+        let prefix = digestinfo_prefix(oid).expect("test uses a known digest OID");
+        let k = priv_key.size();
+        let t_len = prefix.len() + digest.len();
+        assert!(k >= t_len + 11, "key too small for PKCS#1 v1.5 encoding");
+        let mut em = vec![0xffu8; k];
+        em[0] = 0x00;
+        em[1] = 0x01;
+        em[k - t_len - 1] = 0x00;
+        em[k - t_len..k - digest.len()].copy_from_slice(prefix);
+        em[k - digest.len()..].copy_from_slice(digest);
+        let m = rsa::BoxedUint::from_be_slice_vartime(&em);
+        let Some(odd_n) = priv_key.n().to_odd().into_option() else {
+            panic!("test key modulus is even");
+        };
+        let s = m.pow_mod(priv_key.d(), &odd_n);
+        let mut sig = s.to_be_bytes().into_vec();
+        if sig.len() < k {
+            let mut padded = vec![0u8; k - sig.len()];
+            padded.append(&mut sig);
+            sig = padded;
+        }
+        sig
     }
 
     /// A PKCS#7 SignedData whose signerInfo carries a real RSA
@@ -2006,8 +2071,8 @@ mod tests {
             certs_bag,
             signer_infos,
         ]);
-        let content_info = seq(&[oid_tlv("1.2.840.113549.1.7.2"), tlv(0xA0, &signed_data)]);
-        content_info
+
+        seq(&[oid_tlv("1.2.840.113549.1.7.2"), tlv(0xA0, &signed_data)])
     }
 
     #[test]
@@ -2035,7 +2100,7 @@ mod tests {
         assert_eq!(next, 5);
         // Long-form length.
         let mut long = vec![0x04, 0x81, 0x82];
-        long.extend(std::iter::repeat(0xAA).take(130));
+        long.extend(std::iter::repeat_n(0xAA, 130));
         let (t, next) = read_tlv(&long, 0).unwrap();
         assert_eq!(t.value.len(), 130);
         assert_eq!(next, long.len());
@@ -2180,14 +2245,7 @@ mod tests {
         ));
         // SHA-1 path works too (Authenticode still uses it).
         let digest1 = sha1(data);
-        let sig1 = {
-            use rsa::pkcs1v15::SigningKey;
-            use rsa::signature::SignatureEncoding;
-            use rsa::signature::Signer;
-            use sha1::Sha1;
-            let signing_key = SigningKey::<Sha1>::new(priv_key.clone());
-            signing_key.sign(data).to_vec()
-        };
+        let sig1 = rsa_sign_digest(&priv_key, OID_SHA1, &digest1);
         assert!(verify_rsa_pkcs1v15(
             &modulus, &exponent, OID_SHA1, &digest1, &sig1
         ));

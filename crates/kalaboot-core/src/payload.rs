@@ -734,30 +734,50 @@ pub const LDLINUX_LOAD_ADDRESS: u32 = 0x8000;
 /// Offsets inside the `struct patch_area` (24 bytes) in
 /// `ldlinux.sys` (`syslxint.h`).
 pub mod patch_area {
+    /// Byte offset of the `magic` field inside `struct patch_area`.
     pub const MAGIC: usize = 0;
+    /// Byte offset of the `instance` field inside `struct patch_area`.
     pub const INSTANCE: usize = 4;
+    /// Byte offset of the `data_sectors` field inside `struct patch_area`.
     pub const DATA_SECTORS: usize = 8;
+    /// Byte offset of the `adv_sectors` field inside `struct patch_area`.
     pub const ADV_SECTORS: usize = 10;
+    /// Byte offset of the `dwords` field inside `struct patch_area`.
     pub const DWORDS: usize = 12;
+    /// Byte offset of the `checksum` field inside `struct patch_area`.
     pub const CHECKSUM: usize = 16;
+    /// Byte offset of the `maxtransfer` field inside `struct patch_area`.
     pub const MAXTRANSFER: usize = 20;
+    /// Byte offset of the `epaoffset` field inside `struct patch_area`.
     pub const EPAOFFSET: usize = 22;
+    /// Total size in bytes of `struct patch_area` (24).
     pub const SIZE: usize = 24;
 }
 
 /// Offsets inside the `struct ext_patch_area` (20 bytes) pointed
 /// to by `patch_area.epaoffset` (`syslxint.h`).
 pub mod ext_patch_area {
+    /// Byte offset of the `advptroffset` field inside `struct ext_patch_area`.
     pub const ADVPTROFFSET: usize = 0;
+    /// Byte offset of the `diroffset` field inside `struct ext_patch_area`.
     pub const DIROFFSET: usize = 2;
+    /// Byte offset of the `dirlen` field inside `struct ext_patch_area`.
     pub const DIRLEN: usize = 4;
+    /// Byte offset of the `subvoloffset` field inside `struct ext_patch_area`.
     pub const SUBVOLOFFSET: usize = 6;
+    /// Byte offset of the `subvollen` field inside `struct ext_patch_area`.
     pub const SUBVOLLEN: usize = 8;
+    /// Byte offset of the `secptroffset` field inside `struct ext_patch_area`.
     pub const SECPTROFFSET: usize = 10;
+    /// Byte offset of the `secptrcnt` field inside `struct ext_patch_area`.
     pub const SECPTRCNT: usize = 12;
+    /// Byte offset of the first sector-1 pointer inside `struct ext_patch_area`.
     pub const SECT1PTR0: usize = 14;
+    /// Byte offset of the second sector-1 pointer inside `struct ext_patch_area`.
     pub const SECT1PTR1: usize = 16;
+    /// Byte offset of the `raidpatch` field inside `struct ext_patch_area`.
     pub const RAIDPATCH: usize = 18;
+    /// Total size in bytes of `struct ext_patch_area` (20).
     pub const SIZE: usize = 20;
 }
 
@@ -1114,7 +1134,7 @@ pub fn install_syslinux_sectors(
     subdir: Option<&str>,
 ) -> Result<SyslinuxSectorInstall, PayloadError> {
     let bad = |msg: &str| PayloadError::BadSyslinux(msg.to_string());
-    let fs = check_bootsect(volume_boot_sector).map_err(|e| bad(e))?;
+    let fs = check_bootsect(volume_boot_sector).map_err(&bad)?;
     if !sector_size.is_power_of_two() || sector_size == 0 {
         return Err(bad("sector size must be a power of two"));
     }

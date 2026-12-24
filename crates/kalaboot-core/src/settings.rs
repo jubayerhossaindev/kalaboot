@@ -41,12 +41,24 @@ impl ThemeMode {
 
     /// Parse a settings-file value. Unknown values return `None`
     /// (the caller keeps the default) — never panics on bad input.
-    pub fn from_str(s: &str) -> Option<Self> {
+    /// (Use the `FromStr` impl below; this wrapper keeps call sites
+    /// short.)
+    pub fn parse_opt(s: &str) -> Option<Self> {
+        <Self as std::str::FromStr>::from_str(s).ok()
+    }
+}
+
+impl std::str::FromStr for ThemeMode {
+    type Err = ();
+
+    /// Parse a settings-file value (`"system"` / `"black"` /
+    /// `"white"`, case-insensitive); unknown values are `Err(())`.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "system" => Some(ThemeMode::System),
-            "black" => Some(ThemeMode::Black),
-            "white" => Some(ThemeMode::White),
-            _ => None,
+            "system" => Ok(ThemeMode::System),
+            "black" => Ok(ThemeMode::Black),
+            "white" => Ok(ThemeMode::White),
+            _ => Err(()),
         }
     }
 }
@@ -112,7 +124,7 @@ impl Settings {
             let (k, v) = (k.trim(), v.trim());
             match k {
                 "theme" => {
-                    if let Some(t) = ThemeMode::from_str(v) {
+                    if let Some(t) = ThemeMode::parse_opt(v) {
                         s.theme = t;
                     }
                 }
@@ -132,10 +144,8 @@ impl Settings {
                     }
                 }
                 "update_check" => s.update_check = parse_bool(v, s.update_check),
-                "log_level" => {
-                    if ["error", "info", "debug"].contains(&v) {
-                        s.log_level = v.to_string();
-                    }
+                "log_level" if ["error", "info", "debug"].contains(&v) => {
+                    s.log_level = v.to_string();
                 }
                 _ => {} // forward-compatible: ignore unknown keys
             }
@@ -268,11 +278,13 @@ mod tests {
 
     #[test]
     fn round_trip_preserves_values() {
-        let mut s = Settings::default();
-        s.theme = ThemeMode::Black;
-        s.language = "bn".to_string();
-        s.bad_block_passes = 4;
-        s.check_bad_blocks = true;
+        let s = Settings {
+            theme: ThemeMode::Black,
+            language: "bn".to_string(),
+            bad_block_passes: 4,
+            check_bad_blocks: true,
+            ..Settings::default()
+        };
         let back = Settings::from_text(&s.to_text());
         assert_eq!(back, s);
     }
@@ -291,8 +303,10 @@ mod tests {
     fn save_and_load_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub").join("kalaboot.ini");
-        let mut s = Settings::default();
-        s.theme = ThemeMode::White;
+        let s = Settings {
+            theme: ThemeMode::White,
+            ..Settings::default()
+        };
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path), s);
         assert!(Settings::load(&dir.path().join("missing.ini")).theme == ThemeMode::System);

@@ -68,6 +68,7 @@ pub enum Arch {
 }
 
 impl Arch {
+    /// Display name of the architecture (`"x86"`, `"x64"`, `"ARM"`, `"ARM64"`, `"Unknown"`).
     pub fn name(self) -> &'static str {
         match self {
             Arch::Unknown => "Unknown",
@@ -134,21 +135,39 @@ pub fn windows_display_name(
     }
 }
 
+/// Raw Windows version fields from `RtlGetVersion` (plus the UBR
+/// update-build revision from the registry) that
+/// [`decode_windows_version`] turns into a [`WindowsVersion`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RawWindowsVersion {
+    /// `dwMajorVersion`.
+    pub major: u32,
+    /// `dwMinorVersion`.
+    pub minor: u32,
+    /// `dwBuildNumber`.
+    pub build: u32,
+    /// Update Build Revision (`UBR` registry value), 0 when unknown.
+    pub ubr: u32,
+}
+
 /// Rufus `GetWindowsVersion` (pure part): build the
 /// [`WindowsVersion`] from raw version fields. `edition` is the
 /// `GetProductInfo` product type; `edition_name` its display suffix
 /// (see [`get_edition_name`]).
 pub fn decode_windows_version(
-    major: u32,
-    minor: u32,
-    build: u32,
-    ubr: u32,
+    version: RawWindowsVersion,
     workstation: bool,
     arch: Arch,
     edition: u32,
     edition_name: &str,
     s_mode: bool,
 ) -> WindowsVersion {
+    let RawWindowsVersion {
+        major,
+        minor,
+        build,
+        ubr,
+    } = version;
     let (name, code) = windows_display_name(major, minor, workstation, build);
     let display_major = if code == WINDOWS_11 { 11 } else { major };
     let version_str = if ubr != 0 {
@@ -267,6 +286,7 @@ impl StrArray {
     pub fn new() -> Self {
         StrArray::default()
     }
+    /// Create an empty string array with room for `capacity` items.
     pub fn with_capacity(capacity: usize) -> Self {
         StrArray {
             items: Vec::with_capacity(capacity),
@@ -298,9 +318,11 @@ impl StrArray {
     pub fn clear(&mut self) {
         self.items.clear();
     }
+    /// Number of strings in the array.
     pub fn len(&self) -> usize {
         self.items.len()
     }
+    /// `true` when the array holds no strings.
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -453,12 +475,14 @@ pub struct RegistryHiveMount {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Windows registry hive root: local machine or per-user.
 pub enum RegistryHive {
     LocalMachine,
     Users,
 }
 
 impl RegistryHive {
+    /// Short hive name (`"HKLM"` or `"HKU"`).
     pub fn name(self) -> &'static str {
         match self {
             RegistryHive::LocalMachine => "HKLM",
@@ -612,7 +636,19 @@ pub fn get_windows_version() -> WindowsVersion {
     };
     let status = unsafe { RtlGetVersion(&mut info) };
     if status.0 != 0 {
-        return decode_windows_version(10, 0, 0, 0, true, Arch::Amd64, 0, "", false);
+        return decode_windows_version(
+            RawWindowsVersion {
+                major: 10,
+                minor: 0,
+                build: 0,
+                ubr: 0,
+            },
+            true,
+            Arch::Amd64,
+            0,
+            "",
+            false,
+        );
     }
     let workstation = info.product_type == 1; // VER_NT_WORKSTATION
     let mut edition: u32 = 0;
@@ -633,10 +669,12 @@ pub fn get_windows_version() -> WindowsVersion {
         _ => Arch::Unknown,
     };
     decode_windows_version(
-        info.major,
-        info.minor,
-        info.build,
-        ubr,
+        RawWindowsVersion {
+            major: info.major,
+            minor: info.minor,
+            build: info.build,
+            ubr,
+        },
         workstation,
         arch,
         edition,
@@ -808,15 +846,51 @@ mod tests {
 
     #[test]
     fn windows_version_decoding() {
-        let v = decode_windows_version(10, 0, 22631, 1, true, Arch::Amd64, 0x63, " Pro", false);
+        let v = decode_windows_version(
+            RawWindowsVersion {
+                major: 10,
+                minor: 0,
+                build: 22631,
+                ubr: 1,
+            },
+            true,
+            Arch::Amd64,
+            0x63,
+            " Pro",
+            false,
+        );
         assert_eq!(v.version, WINDOWS_11);
         assert_eq!(v.major, 11);
         assert!(v.version_str.contains("Windows 11 Pro x64"));
         assert!(v.version_str.contains("(Build 22631.1)"));
-        let v10 = decode_windows_version(10, 0, 19045, 0, true, Arch::Amd64, 0, "", false);
+        let v10 = decode_windows_version(
+            RawWindowsVersion {
+                major: 10,
+                minor: 0,
+                build: 19045,
+                ubr: 0,
+            },
+            true,
+            Arch::Amd64,
+            0,
+            "",
+            false,
+        );
         assert_eq!(v10.version, WINDOWS_10);
         assert!(v10.version_str.contains("Windows 10 x64 (Build 19045)"));
-        let v7 = decode_windows_version(6, 1, 7601, 0, false, Arch::Amd64, 0, "", true);
+        let v7 = decode_windows_version(
+            RawWindowsVersion {
+                major: 6,
+                minor: 1,
+                build: 7601,
+                ubr: 0,
+            },
+            false,
+            Arch::Amd64,
+            0,
+            "",
+            true,
+        );
         assert_eq!(v7.version, WINDOWS_7);
         assert!(v7.version_str.contains("in S Mode"));
         assert_eq!(windows_display_name(5, 1, true, 0).0, "XP");

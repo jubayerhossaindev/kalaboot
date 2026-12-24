@@ -48,6 +48,7 @@ pub const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 
 /// Data-directory indices (`IMAGE_DIRECTORY_ENTRY_*`).
 pub const IMAGE_DIRECTORY_ENTRY_SECURITY: usize = 4;
+/// Data-directory index of the resource directory (`IMAGE_DIRECTORY_ENTRY_RESOURCE`).
 pub const IMAGE_DIRECTORY_ENTRY_RESOURCE: usize = 2;
 
 /// `WIN_CERT_TYPE_PKCS_SIGNED_DATA`.
@@ -492,9 +493,8 @@ fn asn1_internal<'a>(
         }
         if len != 0 {
             if is_sequence {
-                match asn1_internal(&buf[pos..pos + len], oid, asn1_type, matched)? {
-                    Some(d) => return Ok(Some(d)),
-                    None => {}
+                if let Some(d) = asn1_internal(&buf[pos..pos + len], oid, asn1_type, matched)? {
+                    return Ok(Some(d));
                 }
             } else if is_universal {
                 if !*matched && tag == 0x06 && len == oid.len() && buf[pos..pos + len] == *oid {

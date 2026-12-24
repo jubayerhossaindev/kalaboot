@@ -17,8 +17,10 @@
 pub mod audit;
 pub mod badblocks;
 pub mod bootsectors;
+pub mod clone;
 pub mod cregex;
 pub mod dev_ext;
+pub mod diagnostics;
 pub mod disk;
 pub mod dos;
 pub mod drive_ext;

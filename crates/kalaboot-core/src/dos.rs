@@ -222,12 +222,12 @@ pub fn fat_datetime_to_system_time(
     fat_time: u16,
     ten_ms: Option<u8>,
 ) -> Option<DosDateTime> {
-    let year = 1980 + ((fat_date >> 9) & 0x7f) as u16;
+    let year = 1980 + ((fat_date >> 9) & 0x7f);
     let month = ((fat_date >> 5) & 0x0f) as u8;
     let day = (fat_date & 0x1f) as u8;
     let hour = ((fat_time >> 11) & 0x1f) as u8;
     let minute = ((fat_time >> 5) & 0x3f) as u8;
-    let mut second = (((fat_time & 0x1f) as u16) << 1) as u8;
+    let mut second = ((fat_time & 0x1f) << 1) as u8;
     let mut milliseconds = 0u16;
     if let Some(t) = ten_ms {
         second = second.wrapping_add(t / 100);
@@ -458,13 +458,18 @@ pub struct DosLocalePlan {
     pub config_lines: Vec<String>,
 }
 
+/// Keyboard tables + EGA-file resolver for one DOS flavour
+/// (FreeDOS vs MS-DOS): the keyboard lists and the function that
+/// picks the EGA file for a codepage.
+type DosLocaleTables<'a> = (&'a [&'a [&'a str]], fn(u32) -> Option<&'static str>);
+
 /// Rufus `SetDOSLocale(path, bFreeDOS)`: resolve keyboard + codepage
 /// + EGA file and build the config lines. `keyboard` is the 2-letter
-/// code (default `"us"`), `codepage` the OEM codepage (default 437;
-/// 65001/UTF-8 falls back to the keyboard's default codepage).
+///   code (default `"us"`), `codepage` the OEM codepage (default 437;
+///   65001/UTF-8 falls back to the keyboard's default codepage).
 pub fn set_dos_locale(keyboard: &str, codepage: u32, free_dos: bool) -> Option<DosLocalePlan> {
     let kb = if keyboard.is_empty() { "us" } else { keyboard };
-    let (lists, ega_fn): (&[&[&str]], fn(u32) -> Option<&'static str>) = if free_dos {
+    let (lists, ega_fn): DosLocaleTables<'_> = if free_dos {
         (FD_KB_LISTS, fd_get_ega)
     } else {
         (MS_KB_LISTS, ms_get_ega)
@@ -487,15 +492,15 @@ pub fn set_dos_locale(keyboard: &str, codepage: u32, free_dos: bool) -> Option<D
     let ega = ega_fn(cp)?;
     let config_lines = if free_dos {
         vec![
-            format!("MENU"),
-            format!("12?"),
+            "MENU".to_string(),
+            "12?".to_string(),
             format!("mode con codepage prepare=((%cp%) \\locale\\{ega}) > NUL"),
         ]
     } else {
         vec![
-            format!("[1]"),
-            format!("device=\\locale\\display.sys con=(ega,,1)"),
-            format!("[2]"),
+            "[1]".to_string(),
+            "device=\\locale\\display.sys con=(ega,,1)".to_string(),
+            "[2]".to_string(),
             format!("mode con codepage prepare=((%cp%) \\locale\\{ega}) > NUL"),
         ]
     };
@@ -540,7 +545,7 @@ mod tests {
         assert!(!is_leap_year(1900));
         // 2024-06-15 10:30:00
         let date: u16 = ((2024 - 1980) << 9) | (6 << 5) | 15;
-        let time: u16 = (10 << 11) | (30 << 5) | 0;
+        let time: u16 = (10 << 11) | (30 << 5);
         let dt = fat_datetime_to_system_time(date, time, None).unwrap();
         assert_eq!(
             dt,
@@ -581,7 +586,7 @@ mod tests {
         cmd[0x650c..0x650c + 8].copy_from_slice(&[0x15, 0x80, 0xfa, 0x03, 0x75, 0x10, 0xb8, 0x0e]);
         assert!(patch_command_com(&mut cmd));
         assert_eq!(cmd[0x6510], 0xeb);
-        assert!(!patch_command_com(&mut vec![0u8; 100]));
+        assert!(!patch_command_com(&mut [0u8; 100]));
         let mut bad = vec![0u8; 93040];
         assert!(!patch_command_com(&mut bad));
         let mut io = vec![0u8; 116736];
