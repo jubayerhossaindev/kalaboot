@@ -16698,7 +16698,7 @@ pub fn lookup_with_locfile(text: &str, code: &str, key: &str) -> Option<String> 
 ///   runtime-loaded `.loc` file taking precedence when one was
 ///   loaded with `load_loc_file` (Rufus `get_loc_data_file`).
 /// * Log / status lines — `log` / `log_fmt` (Rufus `lmprintf`).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct LocaleSession {
     /// BCP 47 code actually in effect, e.g. `"fr-FR"`, `"bn"`, `"en-US"`.
     code: String,

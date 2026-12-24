@@ -1643,16 +1643,27 @@ fn update_ui() {
 // Main window creation
 // ---------------------------------------------------------------------------
 
-fn create_controls(hwnd: HWND, g: &mut App) {
+/// Build every main-window control and return their handles.
+///
+/// Takes only the values creation needs (fonts, language, locale) —
+/// NOT a lock on `App`. Rufus builds its dialog with no lock held,
+/// and neither do we: a control message that re-enters the window
+/// procedure while creation is in progress must be able to lock
+/// `App`, or the UI deadlocks before it ever appears.
+fn create_controls(
+    hwnd: HWND,
+    fonts: (HFONT, HFONT, HFONT, HFONT),
+    lang: Lang,
+    locale: &LocaleSession,
+) -> Handles {
     // Tab order = creation order (top to bottom); every interactive
     // control carries WS_TABSTOP and the message loop routes Tab via
     // IsDialogMessageW — see run(). Static labels are not tab stops.
     // All labels come from the i18n table (en/bn), never hard-coded.
-    let lang = Lang::from_code(&g.language);
-    let font = g.font;
-    let font_bold = g.font_bold;
-    let font_title = g.font_title;
-    let font_subtitle = g.font_subtitle;
+    let font = fonts.0;
+    let font_bold = fonts.1;
+    let font_title = fonts.2;
+    let font_subtitle = fonts.3;
     let m = 28;
     let w = 524;
 
@@ -1686,7 +1697,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
 
     ctl(
         "STATIC",
-        &g.locale_session.text("device"),
+        &locale.text("device"),
         ST_LEFT,
         m,
         132,
@@ -1712,7 +1723,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
 
     ctl(
         "STATIC",
-        &g.locale_session.text("boot_selection"),
+        &locale.text("boot_selection"),
         ST_LEFT,
         m,
         198,
@@ -1781,7 +1792,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
 
     ctl(
         "STATIC",
-        &g.locale_session.text("partition_scheme"),
+        &locale.text("partition_scheme"),
         ST_LEFT,
         m,
         330,
@@ -1793,7 +1804,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
     );
     ctl(
         "STATIC",
-        &g.locale_session.text("target_system"),
+        &locale.text("target_system"),
         ST_LEFT,
         292,
         330,
@@ -1867,7 +1878,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
 
     ctl(
         "STATIC",
-        &g.locale_session.text("volume_label"),
+        &locale.text("volume_label"),
         ST_LEFT,
         m,
         448,
@@ -1893,7 +1904,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
 
     ctl(
         "STATIC",
-        &g.locale_session.text("file_system"),
+        &locale.text("file_system"),
         ST_LEFT,
         m,
         514,
@@ -1905,7 +1916,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
     );
     ctl(
         "STATIC",
-        &g.locale_session.text("cluster_size"),
+        &locale.text("cluster_size"),
         ST_LEFT,
         292,
         514,
@@ -2188,7 +2199,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
         font,
     );
 
-    g.handles = Some(Handles {
+    Handles {
         device,
         boot,
         image_option,
@@ -2212,8 +2223,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
         log,
         status_line: status_line_ctl,
         footer,
-    });
-    crate::startup::startup_log("create_controls: done");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2486,23 +2496,40 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             // One App instance, owned by the APP static for the whole run.
             let _ = APP.set(Mutex::new(App::new(hwnd)));
             crate::startup::startup_log("WM_CREATE: App created");
-            let mut g = app_lock();
-            g.font = make_font(false, -15);
-            g.font_bold = make_font(true, -15);
-            g.font_title = make_font(true, -34);
-            g.font_subtitle = make_font(false, -17);
-            g.bg_brush = CreateSolidBrush(COLORREF(colorref(g.theme.bg)));
-            g.field_brush = CreateSolidBrush(COLORREF(colorref(g.theme.field)));
-            g.danger_brush = CreateSolidBrush(COLORREF(colorref(KB_DANGER)));
+            // Fonts/brushes under a SHORT lock, then drop it: Rufus
+            // holds no lock while its dialog builds its controls,
+            // and neither do we — a control message that re-enters
+            // the window procedure while creation is in progress
+            // must be able to lock `App`, or the UI deadlocks
+            // before it ever appears.
+            let (fonts, lang, locale) = {
+                let mut g = app_lock();
+                g.font = make_font(false, -15);
+                g.font_bold = make_font(true, -15);
+                g.font_title = make_font(true, -34);
+                g.font_subtitle = make_font(false, -17);
+                g.bg_brush = CreateSolidBrush(COLORREF(colorref(g.theme.bg)));
+                g.field_brush = CreateSolidBrush(COLORREF(colorref(g.theme.field)));
+                g.danger_brush = CreateSolidBrush(COLORREF(colorref(KB_DANGER)));
+                g.state.format.volume_label = "WINDOWS11_23H2".to_string();
+                (
+                    (g.font, g.font_bold, g.font_title, g.font_subtitle),
+                    Lang::from_code(&g.language),
+                    g.locale_session.clone(),
+                )
+            };
             crate::startup::startup_log("WM_CREATE: fonts and brushes ready");
-            g.state.format.volume_label = "WINDOWS11_23H2".to_string();
-            create_controls(hwnd, &mut g);
+            let handles = create_controls(hwnd, fonts, lang, &locale);
             crate::startup::startup_log("WM_CREATE: controls created");
-            let device_hwnd = g.handles.as_ref().map(|h| h.device);
-            drop(g);
-            if let Some(hd) = device_hwnd {
+            let device_hwnd = {
+                let mut g = app_lock();
+                let device = handles.device;
+                g.handles = Some(handles);
+                device
+            };
+            if !device_hwnd.is_invalid() {
                 unsafe {
-                    let _ = SetFocus(hd);
+                    let _ = SetFocus(device_hwnd);
                 }
             }
             let _ = SetTimer(hwnd, TIMER_ID, 1000, None);
