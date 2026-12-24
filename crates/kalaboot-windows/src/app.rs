@@ -1748,6 +1748,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
         ID_SELECT,
         font_bold,
     );
+    crate::startup::startup_log("create_controls: boot row done");
 
     ctl(
         "STATIC",
@@ -1776,6 +1777,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
     combo_add(image_option, t(lang, "std_win_install"));
     combo_add(image_option, t(lang, "dd_image"));
     combo_set(image_option, 0);
+    crate::startup::startup_log("create_controls: image option done");
 
     ctl(
         "STATIC",
@@ -1832,6 +1834,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
     combo_add(target, TargetSystem::Bios.label());
     combo_add(target, TargetSystem::UefiCsm.label());
     combo_set(target, 0);
+    crate::startup::startup_log("create_controls: partition/target done");
 
     let adv_drive = ctl(
         "BUTTON",
@@ -1860,6 +1863,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
     unsafe {
         let _ = ShowWindow(adv_drive_info, SW_HIDE);
     }
+    crate::startup::startup_log("create_controls: adv drive done");
 
     ctl(
         "STATIC",
@@ -1885,6 +1889,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
         ID_VOLUME_LABEL,
         font,
     );
+    crate::startup::startup_log("create_controls: volume label done");
 
     ctl(
         "STATIC",
@@ -1925,6 +1930,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
     combo_add(file_system, FileSystem::Ntfs.label());
     combo_add(file_system, FileSystem::Fat32.label());
     combo_set(file_system, 0);
+    crate::startup::startup_log("create_controls: file system done");
     let cluster = ctl(
         "COMBOBOX",
         "",
@@ -1950,6 +1956,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
         combo_add(cluster, size.label());
     }
     combo_set(cluster, 0);
+    crate::startup::startup_log("create_controls: cluster done");
 
     let adv_format = ctl(
         "BUTTON",
@@ -2020,6 +2027,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
     unsafe {
         let _ = EnableWindow(bad_passes, FALSE);
     }
+    crate::startup::startup_log("create_controls: format options done");
 
     let verify = ctl(
         "STATIC",
@@ -2039,7 +2047,9 @@ fn create_controls(hwnd: HWND, g: &mut App) {
     unsafe {
         let _ = ShowWindow(danger, SW_HIDE);
     }
+    crate::startup::startup_log("create_controls: verify/danger done");
 
+    crate::startup::startup_log("create_controls: before progress bar");
     let progress = create_progress(hwnd, m, 772, w, 40);
     crate::startup::startup_log("create_controls: progress bar created");
     let start = ctl(
