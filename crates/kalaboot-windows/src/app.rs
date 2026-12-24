@@ -2538,19 +2538,128 @@ unsafe fn draw_crow_inner(hdc: HDC, theme: Theme) {
     let old = SelectObject(hdc, brush);
     let pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(theme.logo)));
     let old_pen = SelectObject(hdc, pen);
-    // Body — horizontal ellipse, tail on the left, head on the right.
+    // Crow silhouette — a perched crow in profile, facing right.
     // Whole crow is 56×26 px at 100% (x 12..68, y 8..34): it sits left
     // of the title in the 44 px header, vertically centred, never
     // overlapping it (title starts at x=78). Coordinates are 96-DPI
     // values, scaled with `sx` like every other rect.
-    let _ = Ellipse(hdc, sx(18), sx(16), sx(54), sx(34));
-    // Head.
-    let _ = Ellipse(hdc, sx(44), sx(8), sx(60), sx(23));
-    // Beak.
+    //
+    // The old drawing (plain ellipse body + single triangle tail) read
+    // as a fish/duck: a symmetric ellipse is a fish body, a single
+    // triangle is a fish tail. The new silhouette breaks that reading
+    // with four bird cues: (1) a tapered teardrop body — high back,
+    // plump chest, low belly — instead of a symmetric ellipse; (2) a
+    // fanned tail with a notch between two feather tips, angled up,
+    // instead of one triangle; (3) a folded-wing seam across the body;
+    // (4) two short legs with feet under the belly (fish have none).
+    // Body — tapered teardrop, chest on the right, tail on the left.
+    let body = [
+        windows::Win32::Foundation::POINT {
+            x: sx(49),
+            y: sx(14),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(43),
+            y: sx(12),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(38),
+            y: sx(12),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(33),
+            y: sx(12),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(28),
+            y: sx(13),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(24),
+            y: sx(15),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(21),
+            y: sx(18),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(20),
+            y: sx(21),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(21),
+            y: sx(26),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(24),
+            y: sx(28),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(28),
+            y: sx(30),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(35),
+            y: sx(31),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(42),
+            y: sx(31),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(47),
+            y: sx(30),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(51),
+            y: sx(27),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(53),
+            y: sx(22),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(53),
+            y: sx(18),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(51),
+            y: sx(15),
+        },
+    ];
+    let _ = Polygon(hdc, &body);
+    // Tail — fanned, two feather tips with a notch between them,
+    // angled up (a crow's wedge tail, not a fish's single triangle).
+    let tail = [
+        windows::Win32::Foundation::POINT {
+            x: sx(21),
+            y: sx(19),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(12),
+            y: sx(10),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(16),
+            y: sx(16),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(12),
+            y: sx(24),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(22),
+            y: sx(26),
+        },
+    ];
+    let _ = Polygon(hdc, &tail);
+    // Head — raised above the back line, merging into the chest.
+    let _ = Ellipse(hdc, sx(45), sx(8), sx(60), sx(23));
+    // Beak — stout, slightly down-hooked (a crow's beak, not a duck's flat bill).
     let beak = [
         windows::Win32::Foundation::POINT {
-            x: sx(58),
-            y: sx(12),
+            x: sx(57),
+            y: sx(10),
         },
         windows::Win32::Foundation::POINT {
             x: sx(68),
@@ -2558,26 +2667,25 @@ unsafe fn draw_crow_inner(hdc: HDC, theme: Theme) {
         },
         windows::Win32::Foundation::POINT {
             x: sx(58),
-            y: sx(20),
+            y: sx(19),
         },
     ];
     let _ = Polygon(hdc, &beak);
-    // Tail.
-    let tail = [
-        windows::Win32::Foundation::POINT {
-            x: sx(20),
-            y: sx(22),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(12),
-            y: sx(14),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(14),
-            y: sx(30),
-        },
-    ];
-    let _ = Polygon(hdc, &tail);
+    // Legs — two short legs with feet under the belly.
+    let _ = Rectangle(hdc, sx(35), sx(30), sx(37), sx(34));
+    let _ = Rectangle(hdc, sx(42), sx(30), sx(44), sx(34));
+    let _ = Rectangle(hdc, sx(34), sx(33), sx(38), sx(34));
+    let _ = Rectangle(hdc, sx(41), sx(33), sx(45), sx(34));
+    // Wing seam — a background-colour line across the body, the folded
+    // wing's trailing edge, running from the shoulder down-back toward
+    // the tail. (1 px pen; the line stays inside the body.)
+    let seam_pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(theme.bg)));
+    SelectObject(hdc, seam_pen);
+    let _ = MoveToEx(hdc, sx(47), sx(17), None);
+    let _ = LineTo(hdc, sx(36), sx(20));
+    let _ = LineTo(hdc, sx(28), sx(23));
+    SelectObject(hdc, pen);
+    let _ = DeleteObject(seam_pen);
     // Eye (background colour, so it reads as a hole).
     let eye_brush = CreateSolidBrush(COLORREF(colorref(theme.bg)));
     SelectObject(hdc, eye_brush);
