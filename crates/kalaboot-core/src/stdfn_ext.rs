@@ -583,8 +583,12 @@ fn query_lockdown_mode() -> bool {
         Ok(h) => h,
         Err(_) => return false,
     };
-    let f: FARPROC =
-        unsafe { GetProcAddress(h, PCSTR(b"WldpQueryWindowsLockdownMode\0".as_ptr())) };
+    let f: FARPROC = unsafe {
+        GetProcAddress(
+            h,
+            PCSTR::from_raw(c"WldpQueryWindowsLockdownMode".as_ptr() as *const u8),
+        )
+    };
     let Some(f) = f else {
         return false;
     };

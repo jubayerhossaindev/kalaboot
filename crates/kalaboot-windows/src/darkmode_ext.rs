@@ -295,7 +295,7 @@ mod win32_impl {
         BOOL, COLORREF, FALSE, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM,
     };
     use windows::Win32::Graphics::Dwm::{
-        DwmGetColorizationColor, DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE,
+        DwmGetColorizationColor, DwmSetWindowAttribute, DWMWINDOWATTRIBUTE,
     };
     use windows::Win32::Graphics::Gdi::{
         BeginPaint, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW, CreatePen,
@@ -341,17 +341,18 @@ mod win32_impl {
         remove_window_subclass as RemoveWindowSubclass, set_window_subclass as SetWindowSubclass,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateIconIndirect, DefWindowProcW, EnumChildWindows, GetClassNameW, GetClientRect,
-        GetDlgCtrlID, GetIconInfo, GetParent, GetWindowLongPtrW, GetWindowTextW, SendMessageW,
-        SetPropW, SetWindowLongPtrW, BM_GETSTATE, BST_FOCUS, BST_PUSHED, BS_3STATE, BS_AUTO3STATE,
-        BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_BOTTOM, BS_CENTER, BS_CHECKBOX, BS_DEFPUSHBUTTON,
-        BS_GROUPBOX, BS_MULTILINE, BS_PUSHBUTTON, BS_RADIOBUTTON, BS_RIGHT, BS_TOP, BS_TYPEMASK,
-        BS_VCENTER, GWL_EXSTYLE, GWL_STYLE, HICON, ICONINFO, LBS_COMBOBOX, NONCLIENTMETRICSW,
-        SPI_GETNONCLIENTMETRICS, UISF_HIDEACCEL, UISF_HIDEFOCUS, WM_CTLCOLORDLG, WM_CTLCOLOREDIT,
-        WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ENABLE, WM_ERASEBKGND,
-        WM_GETFONT, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_PRINTCLIENT, WM_QUERYUISTATE, WM_SIZE,
-        WM_THEMECHANGED, WM_UPDATEUISTATE, WS_BORDER, WS_DISABLED, WS_EX_CLIENTEDGE, WS_HSCROLL,
-        WS_VSCROLL,
+        CopyIcon, CreateIconIndirect, DefWindowProcW, DestroyIcon, EnumChildWindows,
+        GetClassLongPtrW, GetClassNameW, GetClientRect, GetDlgCtrlID, GetIconInfo, GetParent,
+        GetWindowLongPtrW, GetWindowTextW, SendMessageW, SetPropW, SetWindowLongPtrW, BM_GETSTATE,
+        BST_FOCUS, BST_PUSHED, BS_3STATE, BS_AUTO3STATE, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON,
+        BS_BOTTOM, BS_CENTER, BS_CHECKBOX, BS_DEFPUSHBUTTON, BS_GROUPBOX, BS_MULTILINE,
+        BS_PUSHBUTTON, BS_RADIOBUTTON, BS_RIGHT, BS_TOP, BS_TYPEMASK, BS_VCENTER, GCLP_HICON,
+        GWL_EXSTYLE, GWL_STYLE, HICON, ICONINFO, ICON_BIG, ICON_SMALL, LBS_COMBOBOX,
+        NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS, UISF_HIDEACCEL, UISF_HIDEFOCUS, WM_CTLCOLORDLG,
+        WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ENABLE,
+        WM_ERASEBKGND, WM_GETFONT, WM_GETICON, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_PRINTCLIENT,
+        WM_QUERYUISTATE, WM_SETICON, WM_SIZE, WM_THEMECHANGED, WM_UPDATEUISTATE, WS_BORDER,
+        WS_DISABLED, WS_EX_CLIENTEDGE, WS_HSCROLL, WS_VSCROLL,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -418,8 +419,10 @@ mod win32_impl {
     /// Rufus `IsHighContrast`: `SystemParametersInfoW(SPI_GETHIGHCONTRAST)`.
     pub fn is_high_contrast() -> bool {
         unsafe {
-            let mut hc = HIGHCONTRASTW::default();
-            hc.cbSize = std::mem::size_of::<HIGHCONTRASTW>() as u32;
+            let mut hc = HIGHCONTRASTW {
+                cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32,
+                ..Default::default()
+            };
             if windows::Win32::UI::WindowsAndMessaging::SystemParametersInfoW(
                 windows::Win32::UI::WindowsAndMessaging::SPI_GETHIGHCONTRAST,
                 std::mem::size_of::<HIGHCONTRASTW>() as u32,
@@ -435,25 +438,53 @@ mod win32_impl {
         }
     }
 
-    /// Rufus `GetDarkModeFromRegistry` (system-follow branch only): reads
-    /// `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
-    /// `AppsUseLightTheme`. Returns `false` on any read failure, like Rufus.
+    /// Rufus `GetDarkModeFromRegistry`: KalaBoot's own `DarkMode`
+    /// setting (`HKCU\Software\KalaBoot`, Rufus `SETTING_DARK_MODE`
+    /// in `settings.h`: 0 = follow system, 1 = always dark, anything
+    /// else = always light) decides, via the pure
+    /// [`dark_mode_from_setting`]; the follow-system branch reads
+    /// `AppsUseLightTheme`. Returns `false` on any read failure,
+    /// like Rufus. (Nothing persists the setting yet — the theme
+    /// toggle in the app is in-memory — so a missing value means
+    /// "follow system".)
     pub fn dark_mode_from_registry() -> bool {
+        let setting = reg_get_dword(r"Software\KalaBoot", "DarkMode").unwrap_or(0);
+        let apps_use_light_theme = reg_get_dword(
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "AppsUseLightTheme",
+        )
+        .map(|v| v != 0);
+        dark_mode_from_setting(
+            setting,
+            apps_use_light_theme,
+            is_high_contrast(),
+            // Rufus `IsAtLeastWin10()`: Windows 10 starts at build 10240.
+            is_at_least_win10_build(10240),
+        )
+    }
+
+    /// Read one `REG_DWORD` from `HKCU`; `None` when the key or value
+    /// does not exist or is not a DWORD.
+    fn reg_get_dword(subkey: &str, value: &str) -> Option<u32> {
         unsafe {
+            let key = wide(subkey);
+            let name = wide(value);
             let mut data: u32 = 0;
             let mut size = std::mem::size_of::<u32>() as u32;
-            let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
-            let value = wide("AppsUseLightTheme");
             let status = RegGetValueW(
                 HKEY_CURRENT_USER,
                 PCWSTR(key.as_ptr()),
-                PCWSTR(value.as_ptr()),
+                PCWSTR(name.as_ptr()),
                 RRF_RT_REG_DWORD,
                 None,
                 Some(&mut data as *mut _ as *mut c_void),
                 Some(&mut size),
             );
-            status.0 == 0 && data == 0
+            if status.0 == 0 {
+                Some(data)
+            } else {
+                None
+            }
         }
     }
 
@@ -496,8 +527,9 @@ mod win32_impl {
         pub cb_data: usize,
     }
 
-    /// `WCA_USEDARKMODECOLORS` (`darkmode.h`).
-    pub const WCA_USEDARKMODECOLORS: u32 = 26;
+    /// `WCA_USEDARKMODECOLORS` (`darkmode.h`) — same value as the
+    /// `crate::dwm` constant, aliased so the two stay in sync.
+    pub const WCA_USEDARKMODECOLORS: u32 = crate::dwm::WCA_USEDARKMODECOLORS_VALUE;
 
     /// Get a procedure address from a DLL by name (`GetProcAddress` on an
     /// ordinal uses the ordinal as the "name" — Rufus `PF_INIT_ID_OR_OUT`).
@@ -526,24 +558,32 @@ mod win32_impl {
             return Ok(());
         }
         unsafe {
-            let allow =
-                get_proc_by_ordinal("uxtheme.dll", 133).ok_or(DarkModeError::Unsupported(
-                    "uxtheme.dll ordinal 133 (AllowDarkModeForWindow) not found",
+            let allow = get_proc_by_ordinal(
+                "uxtheme.dll",
+                crate::dwm::UXTHEME_ORDINAL_ALLOW_DARK_MODE_FOR_WINDOW,
+            )
+            .ok_or(DarkModeError::Unsupported(
+                "uxtheme.dll ordinal 133 (AllowDarkModeForWindow) not found",
+            ))?;
+            let set_mode = get_proc_by_ordinal(
+                "uxtheme.dll",
+                crate::dwm::UXTHEME_ORDINAL_SET_PREFERRED_APP_MODE,
+            )
+            .ok_or(DarkModeError::Unsupported(
+                "uxtheme.dll ordinal 135 (SetPreferredAppMode) not found",
+            ))?;
+            let flush =
+                get_proc_by_ordinal("uxtheme.dll", crate::dwm::UXTHEME_ORDINAL_FLUSH_MENU_THEMES)
+                    .ok_or(DarkModeError::Unsupported(
+                    "uxtheme.dll ordinal 136 (FlushMenuThemes) not found",
                 ))?;
-            let set_mode =
-                get_proc_by_ordinal("uxtheme.dll", 135).ok_or(DarkModeError::Unsupported(
-                    "uxtheme.dll ordinal 135 (SetPreferredAppMode) not found",
-                ))?;
-            let flush = get_proc_by_ordinal("uxtheme.dll", 136).ok_or(
-                DarkModeError::Unsupported("uxtheme.dll ordinal 136 (FlushMenuThemes) not found"),
-            )?;
             let allow: AllowDarkModeForWindowFn = std::mem::transmute(allow);
             let set_mode: SetPreferredAppModeFn = std::mem::transmute(set_mode);
             let flush: FlushMenuThemesFn = std::mem::transmute(flush);
             set_dark_mode_enabled(dark);
             let _ = allow(hwnd, BOOL::from(dark));
             // PreferredAppMode: AppModeForceDark = 2, AppModeForceLight = 3.
-            let _ = set_mode(if dark { 2 } else { 3 });
+            let _ = set_mode(crate::dwm::preferred_app_mode(dark));
             flush();
         }
         Ok(())
@@ -562,7 +602,10 @@ mod win32_impl {
                 unsafe {
                     DwmSetWindowAttribute(
                         hwnd,
-                        DWMWA_USE_IMMERSIVE_DARK_MODE,
+                        // Same attribute number as the windows-crate
+                        // `DWMWA_USE_IMMERSIVE_DARK_MODE` (20), via the
+                        // `crate::dwm` constant so the two stay in sync.
+                        DWMWINDOWATTRIBUTE(crate::dwm::DWMWA_USE_IMMERSIVE_DARK_MODE_VALUE as i32),
                         &value as *const u32 as *const c_void,
                         std::mem::size_of::<u32>() as u32,
                     )
@@ -719,6 +762,124 @@ mod win32_impl {
         }
     }
 
+    // -- Main-window icon (Rufus `ChangeIconColor` on toolbar icons) --
+
+    /// The main window's original icon and the accent-recoloured copy
+    /// installed while dark mode is on. Handles are stored as `isize`
+    /// so the state stays `Send`; the recoloured copy is owned by this
+    /// module (created via `CopyIcon`), the original is the window's
+    /// own icon and is never destroyed here.
+    struct WindowIconState {
+        original: Option<isize>,
+        recoloured: Option<isize>,
+    }
+
+    impl WindowIconState {
+        const fn new() -> Self {
+            WindowIconState {
+                original: None,
+                recoloured: None,
+            }
+        }
+    }
+
+    static WINDOW_ICON_STATE: Mutex<WindowIconState> = Mutex::new(WindowIconState::new());
+
+    /// The icon a window currently shows: its per-window icon first
+    /// (`WM_GETICON`), then the window-class icon (`IDI_APPLICATION`
+    /// for the main window).
+    fn window_icon(hwnd: HWND) -> Option<HICON> {
+        unsafe {
+            for which in [ICON_SMALL, ICON_BIG] {
+                let h = SendMessageW(hwnd, WM_GETICON, WPARAM(which as usize), LPARAM(0)).0;
+                if h != 0 {
+                    return Some(HICON(h as *mut c_void));
+                }
+            }
+            let h = GetClassLongPtrW(hwnd, GCLP_HICON);
+            if h != 0 {
+                return Some(HICON(h as *mut c_void));
+            }
+            None
+        }
+    }
+
+    /// Rufus `ChangeIconColor` applied to KalaBoot's main-window icon:
+    /// Rufus recolours its monochrome toolbar icons to the accent
+    /// colour when dark mode is on (`ui.c`); KalaBoot has no toolbar
+    /// image list — its icon-row buttons are text glyphs — so the
+    /// window's own title-bar / taskbar icon is the icon that gets
+    /// the treatment. The icon is copied first (`CopyIcon`): the
+    /// original is shared (`IDI_APPLICATION`) and must never be
+    /// recoloured or destroyed in place. No-op when dark mode is off
+    /// or the icon was already recoloured.
+    fn recolour_window_icon(hwnd: HWND) {
+        if !is_dark_mode_enabled() {
+            return;
+        }
+        let mut state = WINDOW_ICON_STATE.lock().unwrap();
+        if state.recoloured.is_some() {
+            return;
+        }
+        unsafe {
+            let Some(current) = window_icon(hwnd) else {
+                return;
+            };
+            let Ok(mut icon) = CopyIcon(current) else {
+                return;
+            };
+            match change_icon_color(&mut icon, 0) {
+                Ok(true) => {
+                    let _ = SendMessageW(
+                        hwnd,
+                        WM_SETICON,
+                        WPARAM(ICON_SMALL as usize),
+                        LPARAM(icon.0 as isize),
+                    );
+                    let _ = SendMessageW(
+                        hwnd,
+                        WM_SETICON,
+                        WPARAM(ICON_BIG as usize),
+                        LPARAM(icon.0 as isize),
+                    );
+                    state.original = Some(current.0 as isize);
+                    state.recoloured = Some(icon.0 as isize);
+                }
+                // Recolour refused (or failed): the copy is ours, drop it.
+                _ => {
+                    let _ = DestroyIcon(icon);
+                }
+            }
+        }
+    }
+
+    /// Restore the main window's original icon when dark mode turns
+    /// off (undoes [`recolour_window_icon`]) and destroy the
+    /// recoloured copy. No-op when no recoloured icon is installed.
+    fn restore_window_icon(hwnd: HWND) {
+        let mut state = WINDOW_ICON_STATE.lock().unwrap();
+        let (Some(original), Some(recoloured)) = (state.original, state.recoloured) else {
+            return;
+        };
+        unsafe {
+            let _ = SendMessageW(
+                hwnd,
+                WM_SETICON,
+                WPARAM(ICON_SMALL as usize),
+                LPARAM(original),
+            );
+            let _ = SendMessageW(
+                hwnd,
+                WM_SETICON,
+                WPARAM(ICON_BIG as usize),
+                LPARAM(original),
+            );
+            let _ = DestroyIcon(HICON(recoloured as *mut c_void));
+        }
+        state.original = None;
+        state.recoloured = None;
+    }
+
     // -- GDI theme resources (Rufus `ThemeResources`) --
 
     struct ThemeResources {
@@ -816,15 +977,17 @@ mod win32_impl {
                 r.hbr_background_control.take(),
                 r.hbr_background_hot.take(),
                 r.hbr_edge.take(),
-            ] {
-                if let Some(b) = b {
-                    let _ = DeleteObject(b);
-                }
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let _ = DeleteObject(b);
             }
-            for p in [r.hpn_edge.take(), r.hpn_edge_hot.take()] {
-                if let Some(p) = p {
-                    let _ = DeleteObject(p);
-                }
+            for p in [r.hpn_edge.take(), r.hpn_edge_hot.take()]
+                .into_iter()
+                .flatten()
+            {
+                let _ = DeleteObject(p);
             }
         }
     }
@@ -943,7 +1106,7 @@ mod win32_impl {
             let mut rc_client = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc_client);
             let text = get_window_text(hwnd);
-            let mut text_w = wide(&text);
+            let text_w = wide(&text);
             let box_size =
                 GetThemePartSize(htheme, hdc, part_id, state_id, None, TS_DRAW).unwrap_or_default();
             let mut rc_text =
@@ -958,14 +1121,16 @@ mod win32_impl {
             rc_text.left = rc_background.right + 3;
             let _ = DrawThemeParentBackground(hwnd, hdc, Some(&rc_client));
             let _ = DrawThemeBackground(htheme, hdc, part_id, state_id, &rc_background, None);
-            let mut dtto = DTTOPTS::default();
-            dtto.dwSize = std::mem::size_of::<DTTOPTS>() as u32;
-            dtto.dwFlags = DTT_TEXTCOLOR;
-            dtto.crText = COLORREF(if IsWindowEnabled(hwnd).as_bool() {
-                dark_palette().normal_text
-            } else {
-                dark_palette().disabled_text
-            });
+            let mut dtto = DTTOPTS {
+                dwSize: std::mem::size_of::<DTTOPTS>() as u32,
+                dwFlags: DTT_TEXTCOLOR,
+                crText: COLORREF(if IsWindowEnabled(hwnd).as_bool() {
+                    dark_palette().normal_text
+                } else {
+                    dark_palette().disabled_text
+                }),
+                ..Default::default()
+            };
             let _ = DrawThemeTextEx(
                 htheme,
                 hdc,
@@ -985,7 +1150,7 @@ mod win32_impl {
                     hdc,
                     part_id,
                     state_id,
-                    &mut text_w,
+                    &text_w,
                     DRAW_TEXT_FORMAT(flags | DT_CALCRECT.0),
                     &mut rc_calc,
                     Some(&dtto),
@@ -1030,9 +1195,11 @@ mod win32_impl {
             if BufferedPaintRenderAnimation(hwnd, hdc).as_bool() {
                 return;
             }
-            let mut anim_params = BP_ANIMATIONPARAMS::default();
-            anim_params.cbSize = std::mem::size_of::<BP_ANIMATIONPARAMS>() as u32;
-            anim_params.style = BPAS_LINEAR;
+            let mut anim_params = BP_ANIMATIONPARAMS {
+                cbSize: std::mem::size_of::<BP_ANIMATIONPARAMS>() as u32,
+                style: BPAS_LINEAR,
+                ..Default::default()
+            };
             if state_id != data.state_id {
                 if let Ok(dur) = GetThemeTransitionDuration(
                     data.htheme,
@@ -1134,10 +1301,10 @@ mod win32_impl {
                 let _ = InvalidateRect(hwnd, None, FALSE);
                 return lr;
             }
-            WM_UPDATEUISTATE => {
-                if (wparam.0 >> 16) as u32 & (UISF_HIDEACCEL | UISF_HIDEFOCUS) != 0 {
-                    let _ = InvalidateRect(hwnd, None, FALSE);
-                }
+            WM_UPDATEUISTATE
+                if (wparam.0 >> 16) as u32 & (UISF_HIDEACCEL | UISF_HIDEFOCUS) != 0 =>
+            {
+                let _ = InvalidateRect(hwnd, None, FALSE);
             }
             _ => {}
         }
@@ -1244,14 +1411,16 @@ mod win32_impl {
             paint_round_frame_rect(hdc, rc_background, edge_pen(), 0, 0);
             SelectClipRgn(hdc, None);
             if !text.is_empty() {
-                let mut dtto = DTTOPTS::default();
-                dtto.dwSize = std::mem::size_of::<DTTOPTS>() as u32;
-                dtto.dwFlags = DTT_TEXTCOLOR;
-                dtto.crText = COLORREF(if IsWindowEnabled(hwnd).as_bool() {
-                    dark_palette().normal_text
-                } else {
-                    dark_palette().disabled_text
-                });
+                let dtto = DTTOPTS {
+                    dwSize: std::mem::size_of::<DTTOPTS>() as u32,
+                    dwFlags: DTT_TEXTCOLOR,
+                    crText: COLORREF(if IsWindowEnabled(hwnd).as_bool() {
+                        dark_palette().normal_text
+                    } else {
+                        dark_palette().disabled_text
+                    }),
+                    ..Default::default()
+                };
                 let mut flags: u32 = if centered { DT_CENTER.0 } else { DT_LEFT.0 };
                 if SendMessageW(hwnd, WM_QUERYUISTATE, WPARAM(0), LPARAM(0)).0 != 0 {
                     flags |= DT_HIDEPREFIX.0;
@@ -1259,13 +1428,13 @@ mod win32_impl {
                 let mut rc = rc_text;
                 rc.left -= 2;
                 rc.right += 2;
-                let mut tw = wide(&text);
+                let tw = wide(&text);
                 let _ = DrawThemeTextEx(
                     data.htheme,
                     hdc,
                     BP_GROUPBOX.0,
                     state_id,
-                    &mut tw,
+                    &tw,
                     DRAW_TEXT_FORMAT(flags | DT_SINGLELINE.0),
                     &mut rc,
                     Some(&dtto),
@@ -1652,8 +1821,10 @@ mod win32_impl {
                     let _ = DeleteObject(data.hfont);
                     data.hfont = HFONT::default();
                 }
-                let mut ncm = NONCLIENTMETRICSW::default();
-                ncm.cbSize = std::mem::size_of::<NONCLIENTMETRICSW>() as u32;
+                let mut ncm = NONCLIENTMETRICSW {
+                    cbSize: std::mem::size_of::<NONCLIENTMETRICSW>() as u32,
+                    ..Default::default()
+                };
                 if windows::Win32::UI::WindowsAndMessaging::SystemParametersInfoW(
                     SPI_GETNONCLIENTMETRICS,
                     std::mem::size_of::<NONCLIENTMETRICSW>() as u32,
@@ -1685,8 +1856,10 @@ mod win32_impl {
             {
                 return false;
             }
-            let mut ncm = NONCLIENTMETRICSW::default();
-            ncm.cbSize = std::mem::size_of::<NONCLIENTMETRICSW>() as u32;
+            let mut ncm = NONCLIENTMETRICSW {
+                cbSize: std::mem::size_of::<NONCLIENTMETRICSW>() as u32,
+                ..Default::default()
+            };
             let mut hfont = HFONT::default();
             if windows::Win32::UI::WindowsAndMessaging::SystemParametersInfoW(
                 SPI_GETNONCLIENTMETRICS,
@@ -1944,32 +2117,28 @@ mod win32_impl {
         unsafe {
             let hdc = HDC(wparam.0 as *mut c_void);
             let ctl_hwnd = HWND(lparam.0 as *mut c_void);
-            if class_name(ctl_hwnd).eq_ignore_ascii_case("Static") {
-                if window_style(ctl_hwnd) & SS_NOTIFY != 0 {
-                    let mut dw_ref_data: usize = 0;
-                    let mut c_text = accent_color();
-                    if GetWindowSubclass(
-                        ctl_hwnd,
-                        Some(static_text_subclass),
-                        STATIC_TEXT_SUBCLASS_ID,
-                        Some(&mut dw_ref_data),
-                    )
-                    .as_bool()
-                    {
-                        if dw_ref_data != 0 {
-                            let data = &*(dw_ref_data as *const StaticTextData);
-                            if data.disabled {
-                                c_text = dark_palette().disabled_text;
-                            }
-                        }
+            if class_name(ctl_hwnd).eq_ignore_ascii_case("Static")
+                && window_style(ctl_hwnd) & SS_NOTIFY != 0
+            {
+                let mut dw_ref_data: usize = 0;
+                let mut c_text = accent_color();
+                if GetWindowSubclass(
+                    ctl_hwnd,
+                    Some(static_text_subclass),
+                    STATIC_TEXT_SUBCLASS_ID,
+                    Some(&mut dw_ref_data),
+                )
+                .as_bool()
+                    && dw_ref_data != 0
+                {
+                    let data = &*(dw_ref_data as *const StaticTextData);
+                    if data.disabled {
+                        c_text = dark_palette().disabled_text;
                     }
-                    SetTextColor(hdc, COLORREF(c_text));
-                    windows::Win32::Graphics::Gdi::SetBkColor(
-                        hdc,
-                        COLORREF(dark_palette().dialog_bg),
-                    );
-                    return LRESULT(dlg_background_brush().0 as isize);
                 }
+                SetTextColor(hdc, COLORREF(c_text));
+                windows::Win32::Graphics::Gdi::SetBkColor(hdc, COLORREF(dark_palette().dialog_bg));
+                return LRESULT(dlg_background_brush().0 as isize);
             }
             // Read-only WC_EDIT
             on_ctl_color_dlg(hdc)
@@ -2097,6 +2266,12 @@ mod win32_impl {
             if tips != 0 {
                 let _ = set_window_theme_dark(HWND(tips as *mut c_void), true);
             }
+        } else if cls == "msctls_statusbar32" {
+            // Rufus `SubclassStatusBar` (`rufus.c`: main-dialog status bar).
+            let _ = subclass_status_bar(hwnd);
+        } else if cls == "msctls_progress32" {
+            // Rufus `SubclassProgressBarControl` (`stdlg.c`: progress dialog).
+            let _ = subclass_progress_bar_control(hwnd);
         } else if cls == "edit" {
             let ex_style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as i32 };
             if (style & WS_VSCROLL.0 as i32) != 0 || (style & WS_HSCROLL.0 as i32) != 0 {
@@ -2131,24 +2306,26 @@ mod win32_impl {
     }
 
     /// Rufus `SetDarkModeForDlg` (inline in `darkmode.h`): dark title bar
-    /// + `WM_CTLCOLOR*` subclassing for a dialog.
+    /// and `WM_CTLCOLOR*` subclassing for a dialog. The title bar goes
+    /// through the `crate::dwm` entry point, like the rest of the app.
     pub fn set_dark_mode_for_dlg(hwnd: HWND) {
         if is_dark_mode_enabled() {
-            let _ = set_dark_title_bar(hwnd, true);
+            let _ = crate::dwm::win::set_dark_title_bar(hwnd, true);
             let _ = subclass_ctl_color(hwnd);
         }
     }
 
     /// Rufus `InitAndSetDarkModeForMainDlg` (inline in `darkmode.h`):
     /// registry → `InitDarkMode` → `InitAccentColor` → dialog + notify
-    /// subclassing. Returns whether dark mode ended up enabled.
+    /// subclassing. Returns whether dark mode ended up enabled. The
+    /// uxtheme / accent steps go through the `crate::dwm` entry point.
     pub fn init_and_set_dark_mode_for_main_dlg(hwnd: HWND) -> bool {
         let dark =
             dark_mode_from_registry() && !is_high_contrast() && is_at_least_win10_build(WIN10_1809);
         set_dark_mode_enabled(dark);
         if dark {
-            let _ = init_dark_mode(hwnd, true);
-            let _ = init_accent_color();
+            let _ = crate::dwm::win::init_dark_mode(hwnd, true);
+            let _ = crate::dwm::win::init_accent_color();
             set_dark_mode_for_dlg(hwnd);
             let _ = subclass_notify_custom_draw(hwnd);
         }
@@ -2156,18 +2333,31 @@ mod win32_impl {
     }
 
     /// Apply (or remove) dark mode on a live window — used when the user
-    /// toggles the theme in the app. Re-runs the uxtheme init, the title
-    /// bar, the notify subclass and the per-child treatment.
+    /// toggles the theme in the app. The dark branch runs the full Rufus
+    /// main-dialog init first (`init_and_set_dark_mode_for_main_dlg`:
+    /// registry → `InitDarkMode` → accent → dialog + notify
+    /// subclassing); when the registry disagrees with the caller's
+    /// explicit choice — the user picked Black mode while the OS is
+    /// light — that init returns `false` without initialising, and the
+    /// explicit choice is applied instead, so an explicit Black/White
+    /// pick is never overridden by the registry. Either way the
+    /// per-child treatment and the accent-recoloured window icon
+    /// follow.
     pub fn apply_dark_mode(hwnd: HWND, dark: bool) {
         set_dark_mode_enabled(dark);
         if dark {
-            let _ = init_dark_mode(hwnd, true);
-            let _ = init_accent_color();
-            set_dark_mode_for_dlg(hwnd);
-            let _ = subclass_notify_custom_draw(hwnd);
+            if !init_and_set_dark_mode_for_main_dlg(hwnd) {
+                set_dark_mode_enabled(true);
+                let _ = crate::dwm::win::init_dark_mode(hwnd, true);
+                let _ = crate::dwm::win::init_accent_color();
+                set_dark_mode_for_dlg(hwnd);
+                let _ = subclass_notify_custom_draw(hwnd);
+            }
             set_dark_mode_for_child(hwnd);
+            recolour_window_icon(hwnd);
         } else {
-            let _ = set_dark_title_bar(hwnd, false);
+            restore_window_icon(hwnd);
+            let _ = crate::dwm::win::set_dark_title_bar(hwnd, false);
             let _ = set_window_theme_dark(hwnd, false);
         }
     }

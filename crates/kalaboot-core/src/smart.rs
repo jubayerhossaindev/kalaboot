@@ -990,7 +990,7 @@ pub fn scsi_passthrough_direct(
         cdb.len(),
         cdb.first().copied().unwrap_or(0),
         data_buffer.len(),
-        data_buffer.as_ptr() as usize % 0x10 == 0,
+        (data_buffer.as_ptr() as usize).is_multiple_of(0x10),
         direction,
     ) {
         return e;

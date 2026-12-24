@@ -115,9 +115,7 @@ unsafe fn load_comctl_subclass() -> Option<ComctlSubclassApi> {
 #[cfg(windows)]
 unsafe fn get_proc<T>(h: HMODULE, name: &[u8]) -> Option<T> {
     let f: FARPROC = GetProcAddress(h, PCSTR(name.as_ptr()));
-    if f.is_none() {
-        return None;
-    }
+    f?;
     // FARPROC (Option<fn>) and every concrete fn-pointer type are one
     // machine word; GetProcAddress returned non-null, so this is exact.
     Some(std::mem::transmute_copy::<FARPROC, T>(&f))
@@ -137,6 +135,15 @@ struct FallbackEntry {
     /// Marked instead of removed while a dispatch is in flight, so chain
     /// indices stay stable for the `DefSubclassProc` walk.
     removed: bool,
+}
+
+/// Compare two subclass procedures by address. Function-pointer `==`
+/// is unreliable: the same function can have different addresses in
+/// different codegen units, and different functions can share one
+/// address after merging.
+#[cfg(windows)]
+fn same_proc(a: SUBCLASSPROC, b: SUBCLASSPROC) -> bool {
+    a.map(|f| f as usize) == b.map(|f| f as usize)
 }
 
 /// Fallback state for one window.
@@ -303,7 +310,7 @@ unsafe fn fallback_set_window_subclass(
         if chain
             .entries
             .iter()
-            .any(|e| !e.removed && e.proc_fn == proc_fn && e.id == id)
+            .any(|e| !e.removed && same_proc(e.proc_fn, proc_fn) && e.id == id)
         {
             return BOOL(0);
         }
@@ -326,7 +333,11 @@ unsafe fn fallback_set_window_subclass(
         return BOOL(0);
     }
     let old_proc = isize_to_wndproc(old_value);
-    let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, fallback_thunk as usize as isize);
+    let prev = SetWindowLongPtrW(
+        hwnd,
+        GWLP_WNDPROC,
+        fallback_thunk as *const () as usize as isize,
+    );
     if prev == 0 {
         return BOOL(0);
     }
@@ -357,7 +368,7 @@ unsafe fn fallback_get_window_subclass(
         return BOOL(0);
     };
     for e in &chain.entries {
-        if !e.removed && e.proc_fn == proc_fn && e.id == id {
+        if !e.removed && same_proc(e.proc_fn, proc_fn) && e.id == id {
             if let Some(out) = data {
                 if !out.is_null() {
                     *out = e.data;
@@ -381,7 +392,7 @@ unsafe fn fallback_remove_window_subclass(hwnd: HWND, proc_fn: SUBCLASSPROC, id:
     };
     let mut found = false;
     for e in chain.entries.iter_mut() {
-        if !e.removed && e.proc_fn == proc_fn && e.id == id {
+        if !e.removed && same_proc(e.proc_fn, proc_fn) && e.id == id {
             e.removed = true;
             found = true;
             break;
@@ -418,7 +429,9 @@ pub unsafe fn set_window_subclass(
     id: usize,
     data: usize,
 ) -> BOOL {
-    if let Some(api) = comctl_subclass() {
+    if comctl_v6_available() {
+        // SAFETY: availability was just checked, so the v6 API resolved.
+        let api = comctl_subclass().expect("comctl32 v6 API checked available");
         return (api.set)(hwnd, proc_fn, id, data);
     }
     fallback_set_window_subclass(hwnd, proc_fn, id, data)
@@ -432,7 +445,9 @@ pub unsafe fn get_window_subclass(
     id: usize,
     data: Option<*mut usize>,
 ) -> BOOL {
-    if let Some(api) = comctl_subclass() {
+    if comctl_v6_available() {
+        // SAFETY: availability was just checked, so the v6 API resolved.
+        let api = comctl_subclass().expect("comctl32 v6 API checked available");
         return (api.get)(hwnd, proc_fn, id, data.unwrap_or(std::ptr::null_mut()));
     }
     fallback_get_window_subclass(hwnd, proc_fn, id, data)
@@ -441,7 +456,9 @@ pub unsafe fn get_window_subclass(
 /// Drop-in replacement for `windows::Win32::UI::Shell::RemoveWindowSubclass`.
 #[cfg(windows)]
 pub unsafe fn remove_window_subclass(hwnd: HWND, proc_fn: SUBCLASSPROC, id: usize) -> BOOL {
-    if let Some(api) = comctl_subclass() {
+    if comctl_v6_available() {
+        // SAFETY: availability was just checked, so the v6 API resolved.
+        let api = comctl_subclass().expect("comctl32 v6 API checked available");
         return (api.remove)(hwnd, proc_fn, id);
     }
     fallback_remove_window_subclass(hwnd, proc_fn, id)
@@ -450,14 +467,19 @@ pub unsafe fn remove_window_subclass(hwnd: HWND, proc_fn: SUBCLASSPROC, id: usiz
 /// Drop-in replacement for `windows::Win32::UI::Shell::DefSubclassProc`.
 #[cfg(windows)]
 pub unsafe fn def_subclass_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if let Some(api) = comctl_subclass() {
+    if comctl_v6_available() {
+        // SAFETY: availability was just checked, so the v6 API resolved.
+        let api = comctl_subclass().expect("comctl32 v6 API checked available");
         return (api.def)(hwnd, msg, wparam, lparam);
     }
     fallback_def_subclass_proc(hwnd, msg, wparam, lparam)
 }
 
 /// `true` when the comctl32 v6 subclass API resolved (manifest worked and
-/// the OS provides it). Exposed for diagnostics / tests only.
+/// the OS provides it). This is the dispatch check for the four drop-in
+/// replacements above — v6 when available, the classic
+/// `SetWindowLongPtr` fallback otherwise — and is also exposed for
+/// diagnostics / tests.
 #[cfg(windows)]
 pub fn comctl_v6_available() -> bool {
     comctl_subclass().is_some()
@@ -538,7 +560,7 @@ mod tests {
         let dup = chain
             .entries
             .iter()
-            .any(|e| !e.removed && e.proc_fn == Some(probe_a) && e.id == 7);
+            .any(|e| !e.removed && same_proc(e.proc_fn, Some(probe_a)) && e.id == 7);
         assert!(dup, "same (proc, id) twice must be rejected like v6");
     }
 }

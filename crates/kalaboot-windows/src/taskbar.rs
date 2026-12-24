@@ -88,8 +88,23 @@ pub mod win {
         ITaskbarList3, TBPF_ERROR, TBPF_INDETERMINATE, TBPF_NOPROGRESS, TBPF_NORMAL, TBPF_PAUSED,
     };
 
-    /// `CLSID_TaskbarList` as a `windows` GUID.
-    pub const CLSID_TASKBAR_LIST: GUID = GUID::from_u128(0x56fdf344_fd6d_11d0_958a_006097c9a090);
+    /// `CLSID_TaskbarList` as a `windows` GUID — built from
+    /// [`super::CLSID_TASKBAR_LIST_BYTES`] so the string, the bytes
+    /// and the GUID are one source of truth (they cannot drift apart).
+    pub const CLSID_TASKBAR_LIST: GUID = guid_from_bytes(super::CLSID_TASKBAR_LIST_BYTES);
+
+    /// Build a `GUID` from its 16 raw bytes (little-endian `Data1` /
+    /// `Data2` / `Data3`, then `Data4` in order) — the inverse of the
+    /// byte layout in [`super::CLSID_TASKBAR_LIST_BYTES`].
+    const fn guid_from_bytes(b: [u8; 16]) -> GUID {
+        GUID::from_u128(
+            ((u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u128) << 96)
+                | ((u16::from_le_bytes([b[4], b[5]]) as u128) << 80)
+                | ((u16::from_le_bytes([b[6], b[7]]) as u128) << 64)
+                | (u64::from_be_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]])
+                    as u128),
+        )
+    }
 
     /// Owned `ITaskbarList3` (Rufus `ptbl`).
     pub struct TaskbarList {
@@ -100,7 +115,7 @@ pub mod win {
         /// Rufus `CreateTaskbarList`: `CoCreateInstance(
         /// CLSID_TaskbarList, NULL, CLSCTX_ALL, IID_ITaskbarList3)`
         /// + `HrInit`. (Rufus itself never calls `HrInit`, but it
-        /// is the documented initialisation step for the interface.)
+        ///   is the documented initialisation step for the interface.)
         pub fn new() -> windows::core::Result<TaskbarList> {
             let inner: ITaskbarList3 =
                 unsafe { CoCreateInstance(&CLSID_TASKBAR_LIST, None, CLSCTX_ALL) }?;
@@ -182,6 +197,13 @@ pub mod win {
         let mut guard = TASKBAR.0.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
             *guard = TaskbarList::new().ok();
+            if guard.is_none() {
+                // One diagnostic line so a missing taskbar is visible
+                // in kalaboot.log instead of silently absent.
+                crate::startup::startup_log(&format!(
+                    "taskbar: CoCreateInstance({CLSID_TASKBAR_LIST_STR}) failed — continuing without taskbar progress"
+                ));
+            }
         }
         guard.is_some()
     }
@@ -190,12 +212,21 @@ pub mod win {
     /// through the global list. Returns `false` when the list was
     /// never initialised (or initialisation failed) — the caller
     /// carries on, exactly as Rufus does with a null `ptbl`.
+    ///
+    /// Primary path is the stdlg.c port in `dialogs_ext`
+    /// (`set_taskbar_progress`, its own thread-local
+    /// `ITaskbarList3` on the UI thread); the local handle below is
+    /// the fallback when that one cannot be created. Both set the
+    /// same state + values on the same window.
     pub fn set_progress(
         hwnd: HWND,
         state: TaskbarProgressState,
         completed: u64,
         total: u64,
     ) -> bool {
+        if crate::dialogs_ext::set_taskbar_progress(hwnd, state, completed, total).is_ok() {
+            return true;
+        }
         let guard = TASKBAR.0.lock().unwrap_or_else(|e| e.into_inner());
         match guard.as_ref() {
             Some(tbl) => tbl.set_progress(hwnd, state, completed, total).is_ok(),
@@ -203,10 +234,16 @@ pub mod win {
         }
     }
 
-    /// Percent form of [`set_progress`].
+    /// Percent form of [`set_progress`]. Delegates to the
+    /// `TaskbarList::set_progress_percent` method (Rufus
+    /// `UpdateProgress` form: `SetTaskbarProgressValue(pos,
+    /// MAX_PROGRESS)`).
     pub fn set_progress_percent(hwnd: HWND, state: TaskbarProgressState, percent: u32) -> bool {
-        let (completed, total) = progress_value_for_percent(percent);
-        set_progress(hwnd, state, completed, total)
+        let guard = TASKBAR.0.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.as_ref() {
+            Some(tbl) => tbl.set_progress_percent(hwnd, state, percent).is_ok(),
+            None => false,
+        }
     }
 }
 

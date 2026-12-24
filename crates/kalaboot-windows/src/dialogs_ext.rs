@@ -920,7 +920,7 @@ impl std::error::Error for DialogsExtError {}
 #[cfg(windows)]
 mod win32_impl {
     use super::*;
-    use crate::dialogs::{show_selection, show_update_policy};
+    use crate::dialogs::{show_list, show_selection, show_update_policy};
     use crate::i18n::{t, t1, Lang};
     use crate::theme::{Theme, VERSION};
     use std::cell::RefCell;
@@ -928,9 +928,11 @@ mod win32_impl {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
-    use windows::core::{HRESULT, PCWSTR, PWSTR};
-    use windows::Win32::Foundation::{CloseHandle, GetLastError, BOOL, HWND, LPARAM, WPARAM};
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::core::{HRESULT, PCSTR, PCWSTR, PWSTR};
+    use windows::Win32::Foundation::{
+        CloseHandle, GetLastError, BOOL, HANDLE, HWND, LPARAM, WPARAM,
+    };
+    use windows::Win32::System::Com::{CoCreateGuid, CoCreateInstance, CLSCTX_INPROC_SERVER};
     use windows::Win32::System::Registry::{
         RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_DWORD, REG_QWORD,
         RRF_RT_REG_DWORD, RRF_RT_REG_QWORD,
@@ -942,7 +944,7 @@ mod win32_impl {
     };
     use windows::Win32::UI::Shell::{ITaskbarList3, TaskbarList, TBPFLAG};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, GetWindowLongPtrW, MessageBoxW, PostMessageW, SendMessageW,
+        CreateWindowExW, GetWindowLongPtrW, IsWindow, MessageBoxW, PostMessageW, SendMessageW,
         SetWindowLongPtrW, SetWindowPos, GWL_STYLE, IDYES, MB_ICONERROR, MB_ICONQUESTION,
         MB_ICONWARNING, MB_OK, MB_YESNO, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, WINDOW_STYLE,
         WS_EX_TOPMOST, WS_POPUP,
@@ -972,8 +974,10 @@ mod win32_impl {
         use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
         let mut cmd_w: Vec<u16> = command.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe {
-            let mut si = STARTUPINFOW::default();
-            si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+            let si = STARTUPINFOW {
+                cb: std::mem::size_of::<STARTUPINFOW>() as u32,
+                ..Default::default()
+            };
             let mut pi = PROCESS_INFORMATION::default();
             let ok = CreateProcessW(
                 PCWSTR::null(),
@@ -1002,6 +1006,12 @@ mod win32_impl {
     // `kernel32.dll` `CreateProcessW` — the `windows` 0.58 import is
     // gated behind the `Win32_Security` feature (not enabled here),
     // so the import is declared directly.
+    //
+    // The named-pipe functions below are in the same boat: the
+    // `Win32_System_Pipes` feature is not enabled, so
+    // `CreateNamedPipeA` / `PeekNamedPipe` / `ReadFile` are declared
+    // directly (Rufus `DownloadISOThread`, `net.c`, uses them for
+    // the FIDO pipe).
     #[link(name = "kernel32")]
     extern "system" {
         fn CreateProcessW(
@@ -1016,7 +1026,42 @@ mod win32_impl {
             lpstartupinfo: *const STARTUPINFOW,
             lpprocessinformation: *mut PROCESS_INFORMATION,
         ) -> BOOL;
+        fn CreateNamedPipeA(
+            lpname: PCSTR,
+            dwopenmode: u32,
+            dwpipe_mode: u32,
+            nmaxinstances: u32,
+            noutbuffersize: u32,
+            ninbuffersize: u32,
+            ndefaulttimeout: u32,
+            lpsecurityattributes: *const c_void,
+        ) -> HANDLE;
+        fn PeekNamedPipe(
+            hnamedpipe: HANDLE,
+            lpbuffer: *mut c_void,
+            nbuffersize: u32,
+            lpbytesread: *mut u32,
+            lptotalbytesavail: *mut u32,
+            lpbytesleftthismessage: *mut u32,
+        ) -> BOOL;
+        fn ReadFile(
+            hfile: HANDLE,
+            lpbuffer: *mut c_void,
+            nnumberofbytestoread: u32,
+            lpnumberofbytesread: *mut u32,
+            lpoverlapped: *mut c_void,
+        ) -> BOOL;
     }
+
+    /// `PIPE_ACCESS_INBOUND` — the FIDO pipe is server-read-only.
+    const PIPE_ACCESS_INBOUND: u32 = 0x0000_0001;
+    /// `PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT`
+    /// (Rufus `DownloadISOThread` creates a message-mode pipe).
+    const PIPE_TYPE_MESSAGE: u32 = 0x0000_0004;
+    const PIPE_READMODE_MESSAGE: u32 = 0x0000_0002;
+    const PIPE_WAIT: u32 = 0x0000_0000;
+    /// `PIPE_UNLIMITED_INSTANCES`.
+    const PIPE_UNLIMITED_INSTANCES: u32 = 255;
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -1062,12 +1107,14 @@ mod win32_impl {
             )
             .map_err(|e| DialogsExtError::Win32(e.code().0 as u32))?;
             let text = wide(&spec.message);
-            let mut info = TTTOOLINFOW::default();
-            info.cbSize = std::mem::size_of::<TTTOOLINFOW>() as u32;
-            info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
-            info.hwnd = parent;
-            info.uId = control.0 as usize;
-            info.lpszText = windows::core::PWSTR(text.as_ptr() as *mut u16);
+            let info = TTTOOLINFOW {
+                cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
+                uFlags: TTF_IDISHWND | TTF_SUBCLASS,
+                hwnd: parent,
+                uId: control.0 as usize,
+                lpszText: windows::core::PWSTR(text.as_ptr() as *mut u16),
+                ..Default::default()
+            };
             let _ = SendMessageW(
                 tip,
                 TTM_ADDTOOLW,
@@ -1114,8 +1161,8 @@ mod win32_impl {
     /// An `ITaskbarList3` handle (Rufus `ptbl`, created once by
     /// `CreateTaskbarList` with `CoCreateInstance(CLSID_TaskbarList)`
     /// + `HrInit`). The COM pointer is not `Send`/`Sync`, so it lives
-    /// in a thread-local (the UI thread owns all taskbar calls, like
-    /// Rufus).
+    ///   in a thread-local (the UI thread owns all taskbar calls, like
+    ///   Rufus).
     pub struct TaskbarListHandle {
         inner: ITaskbarList3,
     }
@@ -1162,43 +1209,62 @@ mod win32_impl {
     }
 
     thread_local! {
-        static TASKBAR: RefCell<Option<TaskbarListHandle>> = RefCell::new(None);
+        static TASKBAR: RefCell<Option<TaskbarListHandle>> = const { RefCell::new(None) };
+    }
+
+    /// Lazily create the thread-local taskbar list (UI thread only)
+    /// and run `f` with it (`None` when creation failed — e.g. no
+    /// Explorer shell — so the caller can carry on without a
+    /// taskbar, like Rufus with a null `ptbl`).
+    fn with_taskbar<R>(f: impl FnOnce(Option<&TaskbarListHandle>) -> R) -> R {
+        TASKBAR.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if slot.is_none() {
+                *slot = TaskbarListHandle::new().ok();
+            }
+            f(slot.as_ref())
+        })
     }
 
     /// Rufus `SetTaskbarProgressState` + `SetTaskbarProgressValue` in
     /// one call: set the state, then the value. The taskbar list is
     /// created lazily on first use and kept for the process lifetime
     /// (UI thread only). Returns an error only when the taskbar list
-    /// cannot be created at all (e.g. no Explorer shell).
+    /// cannot be created at all (e.g. no Explorer shell). Called
+    /// from `crate::taskbar::win::set_progress` on every progress
+    /// update, so the stdlg.c taskbar port drives the real taskbar.
     pub fn set_taskbar_progress(
         hwnd: HWND,
         state: TaskbarProgressState,
         completed: u64,
         total: u64,
     ) -> Result<(), DialogsExtError> {
-        TASKBAR.with(|cell| {
-            let mut slot = cell.borrow_mut();
-            if slot.is_none() {
-                *slot = TaskbarListHandle::new().ok();
-            }
-            match slot.as_ref() {
-                Some(tb) => {
-                    let _ = tb.set_state(hwnd, state);
-                    tb.set_value(hwnd, completed, total)
-                }
-                None => Err(DialogsExtError::Unsupported(
-                    "ITaskbarList3 unavailable (CoCreateInstance failed)",
-                )),
-            }
+        set_taskbar_state(hwnd, state)?;
+        // Clamp the value the same way `UpdateProgress` clamps the
+        // percent (see `taskbar_progress_fraction`).
+        let fraction = taskbar_progress_fraction(completed, total);
+        let completed = (fraction * total as f64) as u64;
+        with_taskbar(|tb| match tb {
+            Some(tb) => tb.set_value(hwnd, completed, total),
+            None => Err(DialogsExtError::Unsupported(
+                "ITaskbarList3 unavailable (CoCreateInstance failed)",
+            )),
         })
     }
 
     /// Convenience: set only the taskbar state (no value change).
+    /// Used by the main window when a download finishes (the state
+    /// comes from `taskbar_state_for_download`).
     pub fn set_taskbar_state(
         hwnd: HWND,
         state: TaskbarProgressState,
     ) -> Result<(), DialogsExtError> {
-        set_taskbar_progress(hwnd, state, 0, 100)
+        with_taskbar(|tb| match tb {
+            Some(tb) => tb.set_state(hwnd, state),
+            None => Err(DialogsExtError::Unsupported(
+                "ITaskbarList3 unavailable (CoCreateInstance failed)",
+            )),
+        })
     }
 
     // ------------------------------------------------------------------
@@ -1629,51 +1695,90 @@ mod win32_impl {
     // that post to the main window (see the pure types above).
     // ------------------------------------------------------------------
 
+    /// Download `url` to `dest` on the calling thread, posting
+    /// `WM_APP_DOWNLOAD_PROGRESS` (`Box<DownloadProgress>`) per
+    /// progress report and `WM_APP_DOWNLOAD_DONE`
+    /// (`Box<DownloadOutcome>`) at the end (Rufus shows bootloader
+    /// downloads in the main-window progress bar, `net.c`). The UI
+    /// thread only renders; it never blocks on the network. The
+    /// outcome is also returned, so synchronous callers
+    /// ([`boot_check_download`]) can map it directly instead of
+    /// waiting for the message. One log line records the finished
+    /// download: the final progress line, the outcome, and the
+    /// taskbar state the main window applies for it (see
+    /// [`taskbar_state_for_download`]).
+    fn download_with_progress(
+        hwnd_main: HWND,
+        url: &str,
+        dest: &Path,
+        user_agent: &str,
+    ) -> DownloadOutcome {
+        let started = std::time::Instant::now();
+        let mut last = DownloadProgress {
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            bytes_per_sec: 0.0,
+        };
+        let transport = kalaboot_core::net::default_transport();
+        let res = kalaboot_core::net::download_resumable(
+            transport.as_ref(),
+            url,
+            dest,
+            user_agent,
+            None,
+            None,
+            &mut |downloaded, total| {
+                let elapsed = started.elapsed().as_secs_f64();
+                let p = DownloadProgress {
+                    downloaded_bytes: downloaded,
+                    total_bytes: total,
+                    bytes_per_sec: if elapsed > 0.0 {
+                        downloaded as f64 / elapsed
+                    } else {
+                        0.0
+                    },
+                };
+                last = p;
+                post_boxed(hwnd_main, WM_APP_DOWNLOAD_PROGRESS, p);
+            },
+        );
+        let outcome = match res {
+            Ok(o) => DownloadOutcome::Completed {
+                bytes: o.total_bytes,
+            },
+            Err(e) => DownloadOutcome::Failed(e),
+        };
+        // The main window went away mid-download (the user closed the
+        // app while the worker was still fetching): the download is
+        // abandoned, not finished — report it as cancelled so no
+        // caller treats the partial file as a finished download.
+        let outcome = if unsafe { IsWindow(hwnd_main).as_bool() } {
+            outcome
+        } else {
+            DownloadOutcome::Cancelled
+        };
+        crate::startup::startup_log(&format!(
+            "download finished: {} — {:?} (taskbar {:?})",
+            last.display_text(),
+            outcome,
+            taskbar_state_for_download(&outcome)
+        ));
+        post_boxed(hwnd_main, WM_APP_DOWNLOAD_DONE, outcome.clone());
+        outcome
+    }
+
     /// Download a file (an ISO) on a worker thread with progress,
     /// resuming a partial file when one exists (core
-    /// `download_resumable`). Posts `WM_APP_DOWNLOAD_PROGRESS`
-    /// (`Box<DownloadProgress>`, with a running bytes/sec) per
-    /// progress report and `WM_APP_DOWNLOAD_DONE`
-    /// (`Box<DownloadOutcome>`) at the end. The UI thread only
-    /// renders; it never blocks on the network.
+    /// `download_resumable`). Progress and the outcome are posted by
+    /// [`download_with_progress`]; this thread only keeps the UI
+    /// thread free. Called from [`start_fido_download`] when the
+    /// FIDO pipe delivers an ISO URL; the main window can also call
+    /// it directly for any other ISO download.
     pub fn start_iso_download(hwnd_main: HWND, url: String, dest: PathBuf, user_agent: String) {
         let main = hwnd_main.0 as usize;
         std::thread::spawn(move || {
             let hwnd = HWND(main as *mut c_void);
-            let started = std::time::Instant::now();
-            let transport = kalaboot_core::net::default_transport();
-            let outcome = kalaboot_core::net::download_resumable(
-                transport.as_ref(),
-                &url,
-                &dest,
-                &user_agent,
-                None,
-                None,
-                &mut |downloaded, total| {
-                    let elapsed = started.elapsed().as_secs_f64();
-                    let bps = if elapsed > 0.0 {
-                        downloaded as f64 / elapsed
-                    } else {
-                        0.0
-                    };
-                    post_boxed(
-                        hwnd,
-                        WM_APP_DOWNLOAD_PROGRESS,
-                        DownloadProgress {
-                            downloaded_bytes: downloaded,
-                            total_bytes: total,
-                            bytes_per_sec: bps,
-                        },
-                    );
-                },
-            );
-            let outcome = match outcome {
-                Ok(o) => DownloadOutcome::Completed {
-                    bytes: o.total_bytes,
-                },
-                Err(e) => DownloadOutcome::Failed(e),
-            };
-            post_boxed(hwnd, WM_APP_DOWNLOAD_DONE, outcome);
+            let _ = download_with_progress(hwnd, &url, &dest, &user_agent);
         });
     }
 
@@ -1720,12 +1825,15 @@ mod win32_impl {
     /// Download + launch the FIDO script on a worker thread with
     /// phase progress (`WM_APP_FIDO_PROGRESS`,
     /// `Box<FidoProgress>`): Checking → DownloadingScript →
-    /// RunningScript → WaitingForIsoChoice (the script runs detached
-    /// and reports the chosen ISO URL through its named pipe — the
-    /// pipe itself is read by the main window, see core
-    /// `parse_fido_pipe_output`), or Failed with the error. The
-    /// fire-and-forget [`run_fido_download`] stays for callers that
-    /// do not need progress.
+    /// RunningScript → WaitingForIsoChoice → Done, or Failed with
+    /// the error. This is Rufus `DownloadISOThread` (`net.c`): the
+    /// script is launched with `-PipeName <guid>` on a GUID-named
+    /// pipe this thread creates; when the script exits, the thread
+    /// reads the chosen ISO URL off the pipe (core
+    /// `parse_fido_pipe_output`) and starts the ISO download with
+    /// [`start_iso_download`]. The fire-and-forget
+    /// [`run_fido_download`] stays for callers that do not need
+    /// progress (it launches without a pipe).
     pub fn start_fido_download(hwnd_main: HWND, fido_url: String) {
         let main = hwnd_main.0 as usize;
         std::thread::spawn(move || {
@@ -1742,22 +1850,66 @@ mod win32_impl {
                 return;
             }
             post_phase(FidoPhase::DownloadingScript, fido_url.clone());
-            let script = match download_to_buffer(&fido_url) {
-                Ok(s) => s,
+            // The pipe (Rufus `DownloadISOThread`): a GUID name so no
+            // other process can guess it and spam the pipe.
+            let pipe_name = fido_pipe_name();
+            let pipe = match create_fido_pipe(&pipe_name) {
+                Ok(pipe) => pipe,
                 Err(e) => {
                     post_phase(FidoPhase::Failed, e.to_string());
                     return;
                 }
             };
-            let path = std::env::temp_dir().join("Fido.ps1");
-            if let Err(e) = std::fs::write(&path, &script) {
-                post_phase(FidoPhase::Failed, format!("could not write Fido.ps1: {e}"));
-                return;
+            // The fire-and-forget download+launch (run_fido_download)
+            // does the download/write/spawn work with this pipe name;
+            // the phases around it are this function's progress
+            // reporting. The script path is the same temp file
+            // run_fido_download writes (`Fido.ps1`).
+            // `run_fido_download` returns the PowerShell process
+            // handle: this thread waits for the script to exit (the
+            // user picked an ISO, or dismissed FIDO) and then reads
+            // the pipe — exactly like Rufus, which runs the script
+            // synchronously and reads the pipe afterwards. Waiting
+            // here is safe: this is a worker thread, never the UI
+            // thread.
+            let close_pipe = |pipe: usize| unsafe {
+                let _ = CloseHandle(HANDLE(pipe as *mut c_void));
+            };
+            let handle = match run_fido_download(&fido_url, Some(&pipe_name)) {
+                Ok(handle) => handle,
+                Err(e) => {
+                    close_pipe(pipe);
+                    post_phase(FidoPhase::Failed, e.to_string());
+                    return;
+                }
+            };
+            post_phase(
+                FidoPhase::RunningScript,
+                std::env::temp_dir().join("Fido.ps1").display().to_string(),
+            );
+            post_phase(FidoPhase::WaitingForIsoChoice, String::new());
+            unsafe {
+                use windows::Win32::System::Threading::WaitForSingleObject;
+                let _ = WaitForSingleObject(HANDLE(handle as *mut c_void), u32::MAX);
+                let _ = CloseHandle(HANDLE(handle as *mut c_void));
             }
-            post_phase(FidoPhase::RunningScript, path.display().to_string());
-            match spawn_fido_script(&path) {
-                Ok(()) => post_phase(FidoPhase::WaitingForIsoChoice, String::new()),
-                Err(e) => post_phase(FidoPhase::Failed, e.to_string()),
+            let iso_url = read_fido_pipe_url(pipe);
+            close_pipe(pipe);
+            match iso_url {
+                Some(iso_url) => {
+                    // FIDO finished: the URL is the detail, and the
+                    // ISO download starts at once (its own progress
+                    // / done messages go to the main window).
+                    post_phase(FidoPhase::Done, iso_url.clone());
+                    let dest = iso_download_dest(&iso_url);
+                    start_iso_download(hwnd, iso_url, dest, format!("KalaBoot/{VERSION}"));
+                }
+                None => {
+                    // The user dismissed FIDO without choosing: the
+                    // flow still finished, just with no ISO.
+                    crate::startup::startup_log("FIDO finished without choosing an ISO.");
+                    post_phase(FidoPhase::Done, String::new());
+                }
             }
         });
     }
@@ -1813,17 +1965,31 @@ mod win32_impl {
     }
 
     /// Launch a downloaded FIDO script with PowerShell (detached).
-    /// Shared by [`run_fido_download`] and [`start_fido_download`]
-    /// so the `CreateProcessW` call exists exactly once.
-    fn spawn_fido_script(path: &Path) -> Result<(), DialogsExtError> {
-        let cmd = format!(
+    /// `pipe_name` is the FIDO named pipe the script reports the
+    /// chosen ISO URL on (`-PipeName <name>`, Rufus
+    /// `DownloadISOThread`); `None` launches standalone (the script
+    /// downloads the ISO itself). Returns the PowerShell process
+    /// handle as a raw `usize` (the `HANDLE` value) so the caller can
+    /// wait for the script to exit; the caller owns the handle and
+    /// must close it with `CloseHandle` after waiting (or at once,
+    /// when it does not wait — see [`run_fido_download`]). Closing
+    /// the handle does NOT stop the script. Shared by
+    /// [`run_fido_download`] and [`start_fido_download`] so the
+    /// `CreateProcessW` call exists exactly once.
+    fn spawn_fido_script(path: &Path, pipe_name: Option<&str>) -> Result<usize, DialogsExtError> {
+        let mut cmd = format!(
             "powershell.exe -ExecutionPolicy Bypass -NoProfile -File \"{}\"",
             path.display()
         );
+        if let Some(pipe_name) = pipe_name {
+            cmd.push_str(&format!(" -PipeName {pipe_name}"));
+        }
         let mut cmd_w: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe {
-            let mut si = STARTUPINFOW::default();
-            si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+            let si = STARTUPINFOW {
+                cb: std::mem::size_of::<STARTUPINFOW>() as u32,
+                ..Default::default()
+            };
             let mut pi = PROCESS_INFORMATION::default();
             let ok = CreateProcessW(
                 PCWSTR::null(),
@@ -1842,19 +2008,26 @@ mod win32_impl {
                     windows::Win32::Foundation::GetLastError().0,
                 ));
             }
-            let _ = CloseHandle(pi.hProcess);
             let _ = CloseHandle(pi.hThread);
+            // hProcess deliberately NOT closed: the caller owns it.
+            Ok(pi.hProcess.0 as usize)
         }
-        Ok(())
     }
 
     /// Download the FIDO PowerShell script to a temp file and launch
     /// it with `powershell.exe -ExecutionPolicy Bypass -NoProfile
     /// -File`. The URL is validated first (must start with
-    /// `https://github.com/pbatard/Fido`). Returns immediately after
-    /// the process is spawned (the script runs detached). For
-    /// progress reports use [`start_fido_download`] instead.
-    pub fn run_fido_download(fido_url: &str) -> Result<(), DialogsExtError> {
+    /// `https://github.com/pbatard/Fido`). `pipe_name` is the FIDO
+    /// named pipe the script reports the chosen ISO URL on (`None`
+    /// = standalone launch, no pipe). Returns the PowerShell
+    /// process handle (raw `usize`, see [`spawn_fido_script`]);
+    /// callers that do not wait for the script must close it at
+    /// once. For progress reports use [`start_fido_download`]
+    /// instead.
+    pub fn run_fido_download(
+        fido_url: &str,
+        pipe_name: Option<&str>,
+    ) -> Result<usize, DialogsExtError> {
         if !fido_url_is_valid(fido_url) {
             return Err(DialogsExtError::Unsupported(
                 "FIDO URL must start with https://github.com/pbatard/Fido",
@@ -1864,7 +2037,123 @@ mod win32_impl {
         let path = std::env::temp_dir().join("Fido.ps1");
         std::fs::write(&path, &script)
             .map_err(|e| DialogsExtError::Win32(e.raw_os_error().unwrap_or(0) as u32))?;
-        spawn_fido_script(&path)
+        spawn_fido_script(&path, pipe_name)
+    }
+
+    /// A fresh FIDO pipe name (Rufus `DownloadISOThread` uses a GUID
+    /// as the random unique string, so no other process can guess
+    /// the pipe and spam it). Falls back to a pid/time/counter name
+    /// when `CoCreateGuid` fails.
+    fn fido_pipe_name() -> String {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let guid = unsafe { CoCreateGuid().ok() };
+        match guid {
+            Some(g) => format!(
+                "{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
+                g.data1,
+                g.data2,
+                g.data3,
+                g.data4[0],
+                g.data4[1],
+                g.data4[2],
+                g.data4[3],
+                g.data4[4],
+                g.data4[5],
+                g.data4[6],
+                g.data4[7]
+            ),
+            None => {
+                let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+                let t = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0);
+                format!("kalaboot-fido-{}-{t:x}-{n:x}", std::process::id())
+            }
+        }
+    }
+
+    /// Create the FIDO named pipe `\\.\pipe\<name>` (Rufus
+    /// `DownloadISOThread`: message-mode, inbound, one instance).
+    /// The handle is returned as a raw `usize` (see
+    /// [`spawn_fido_script`]); the caller closes it with
+    /// `CloseHandle`.
+    fn create_fido_pipe(name: &str) -> Result<usize, DialogsExtError> {
+        let full = std::ffi::CString::new(format!("\\\\.\\pipe\\{name}"))
+            .map_err(|_| DialogsExtError::Unsupported("FIDO pipe name contains NUL"))?;
+        unsafe {
+            let pipe = CreateNamedPipeA(
+                PCSTR(full.as_ptr() as *const u8),
+                PIPE_ACCESS_INBOUND,
+                PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+                PIPE_UNLIMITED_INSTANCES,
+                4096,
+                4096,
+                0,
+                std::ptr::null(),
+            );
+            if pipe.0 as isize == -1 {
+                return Err(DialogsExtError::Win32(GetLastError().0));
+            }
+            Ok(pipe.0 as usize)
+        }
+    }
+
+    /// Read the ISO URL the FIDO script wrote to its named pipe
+    /// (Rufus `DownloadISOThread`: after the script exits,
+    /// `PeekNamedPipe` + `ReadFile`, parsed with core
+    /// `parse_fido_pipe_output`). `None` when the script wrote
+    /// nothing (the user dismissed FIDO) or the pipe could not be
+    /// read. `pipe` is the raw handle from [`create_fido_pipe`].
+    fn read_fido_pipe_url(pipe: usize) -> Option<String> {
+        let pipe = HANDLE(pipe as *mut c_void);
+        unsafe {
+            let mut avail: u32 = 0;
+            let ok = PeekNamedPipe(
+                pipe,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                &mut avail,
+                std::ptr::null_mut(),
+            );
+            if !ok.as_bool() || avail == 0 {
+                return None;
+            }
+            let mut buf = vec![0u8; avail as usize];
+            let mut read: u32 = 0;
+            let ok = ReadFile(
+                pipe,
+                buf.as_mut_ptr() as *mut c_void,
+                avail,
+                &mut read,
+                std::ptr::null_mut(),
+            );
+            if !ok.as_bool() || read == 0 {
+                return None;
+            }
+            buf.truncate(read as usize);
+            kalaboot_core::net::parse_fido_pipe_output(&buf)
+        }
+    }
+
+    /// Where a FIDO-chosen ISO is downloaded to: the user's
+    /// Downloads folder, keeping the file name from the URL
+    /// (created on demand — best-effort, the download itself
+    /// reports the failure when the folder cannot be made).
+    fn iso_download_dest(url: &str) -> PathBuf {
+        let file_name = url
+            .rsplit('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("download.iso");
+        let mut dest = std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        dest.push("Downloads");
+        let _ = std::fs::create_dir_all(&dest);
+        dest.push(file_name);
+        dest
     }
 
     /// Rufus `SetUpdateCheck`: first run shows the update-policy
@@ -1925,8 +2214,39 @@ mod win32_impl {
         if !notify_warning_yes_no(parent, input.lang, "warning_title", &prompt) {
             return Err(BootCheck::Cancel);
         }
-        download_to_file(url, &path).map_err(|_| BootCheck::DownloadError)
+        // Progress-posting download (Rufus shows bootloader downloads
+        // in the main-window progress bar via WM_APP_DOWNLOAD_*); the
+        // main window renders the progress and the outcome. One
+        // initial attempt plus one prompted retry (Rufus
+        // `DownloadSignedFile` prompts on error, `bPromptOnError`).
+        // A cancelled/abandoned download aborts the boot check at
+        // once — no retry prompt on a window that is already gone.
+        let user_agent = format!("KalaBoot/{VERSION}");
+        for attempt in 0..2 {
+            match download_with_progress(parent, url, &path, &user_agent) {
+                outcome if outcome.is_success() => return Ok(()),
+                DownloadOutcome::Cancelled => return Err(BootCheck::Cancel),
+                _ => {}
+            }
+            if attempt == 0 && !notify_yes_no(parent, input.lang, "warning_title", &prompt) {
+                break;
+            }
+        }
+        Err(BootCheck::DownloadError)
     }
+
+    /// Boot types whose BIOS files BootCheck downloads (Rufus
+    /// `BootCheckThread`: `core.img` / `ldlinux.*` / `diskcopy.dll` /
+    /// `grldr`). The table drives the download guard in
+    /// [`boot_check_run`] — a boot type not listed here needs no
+    /// download (plain image, UEFI:NTFS, non-bootable).
+    const BOOT_TYPES_NEEDING_DOWNLOAD: [BootType; 5] = [
+        BootType::Grub2,
+        BootType::SyslinuxV6,
+        BootType::SyslinuxOld,
+        BootType::MsDos,
+        BootType::Grub4Dos,
+    ];
 
     /// The BootCheck decision chain, run on a worker thread by
     /// [`start_boot_check`]. Prompts (Secure Boot revocation,
@@ -1957,46 +2277,43 @@ mod win32_impl {
         }
 
         // -- Secure Boot revoked bootloader (MSG_338/339/340/341) --
-        if input.secure_boot_revoked {
-            if !notify_warning_yes_no(
+        if input.secure_boot_revoked
+            && !notify_warning_yes_no(
                 parent,
                 lang,
                 "warning_title",
-                &t(lang, "bootcheck_sb_revoked"),
-            ) {
-                outcome.result = BootCheck::Cancel;
-                return outcome;
-            }
+                t(lang, "bootcheck_sb_revoked"),
+            )
+        {
+            outcome.result = BootCheck::Cancel;
+            return outcome;
         }
 
         // -- ISOHybrid / DD-bootable ISO --
         if input.is_iso && input.is_dd_bootable && input.persistence_size == 0 {
             if input.small_image && input.partition_gpt && input.fs_fat {
-                let mut opts = SelectionOptions::default();
-                opts.title = t(lang, "selection_title").to_string();
-                opts.message = t(lang, "bootcheck_iso_choice").to_string();
-                opts.choices = vec![
-                    SelectionChoice {
-                        label: t(lang, "bootcheck_iso_mode").to_string(),
-                        enabled: true,
-                    },
-                    SelectionChoice {
-                        label: t(lang, "bootcheck_esp_mode").to_string(),
-                        enabled: true,
-                    },
-                    SelectionChoice {
-                        label: t(lang, "bootcheck_dd_mode").to_string(),
-                        enabled: true,
-                    },
-                ];
-                opts.default_selected = vec![0];
-                let res = show_selection(parent, &theme, lang, &opts);
-                if res.cancelled {
+                // Single choice, first item default (ISO mode) — the
+                // list dialog (Rufus `ListDialog`) is the single-choice
+                // form of this prompt; the bitmask selection dialog
+                // stays for the multi-option ESP offer below.
+                let idx = show_list(
+                    parent,
+                    &theme,
+                    lang,
+                    t(lang, "selection_title"),
+                    t(lang, "bootcheck_iso_choice"),
+                    &[
+                        t(lang, "bootcheck_iso_mode").to_string(),
+                        t(lang, "bootcheck_esp_mode").to_string(),
+                        t(lang, "bootcheck_dd_mode").to_string(),
+                    ],
+                );
+                if idx < 0 {
                     outcome.result = BootCheck::Cancel;
                     return outcome;
                 }
-                outcome.write_as_esp = res.mask & 0b010 != 0;
-                outcome.write_as_image = res.mask & 0b100 != 0;
+                outcome.write_as_esp = idx == 1;
+                outcome.write_as_image = idx == 2;
             } else {
                 // Pure DD image (Rufus `write_as_image`).
                 outcome.write_as_image = true;
@@ -2013,8 +2330,25 @@ mod win32_impl {
                     parent,
                     lang,
                     "warning_title",
-                    &t(lang, "bootcheck_wintogo_ntfs"),
+                    t(lang, "bootcheck_wintogo_ntfs"),
                 );
+                outcome.result = BootCheck::Cancel;
+                return outcome;
+            }
+            // Rufus `BootCheckThread` (rufus.c:1617): Windows To Go
+            // on a removable GPT drive with a UEFI target needs
+            // Windows 10 build 15000 or later — older builds cannot
+            // mount two partitions on the same removable drive.
+            // `windows_build` is 0 when the host build is unknown;
+            // then the check is skipped (the main window fills the
+            // real build — see the app.rs integration note).
+            if input.removable
+                && input.target_uefi
+                && input.partition_gpt
+                && input.windows_build != 0
+                && input.windows_build < 15000
+            {
+                notify_ok(parent, lang, "warning_title", t(lang, "wintogo_old_build"));
                 outcome.result = BootCheck::Cancel;
                 return outcome;
             }
@@ -2067,20 +2401,22 @@ mod win32_impl {
 
         // -- EFI System Partition offer --
         if input.esp_eligible && input.target_uefi && !outcome.write_as_esp {
-            let mut opts = SelectionOptions::default();
-            opts.title = t(lang, "selection_title").to_string();
-            opts.message = t(lang, "bootcheck_esp_offer").to_string();
-            opts.choices = vec![
-                SelectionChoice {
-                    label: t(lang, "bootcheck_esp_create").to_string(),
-                    enabled: true,
-                },
-                SelectionChoice {
-                    label: t(lang, "bootcheck_esp_skip").to_string(),
-                    enabled: true,
-                },
-            ];
-            opts.default_selected = vec![1];
+            let opts = SelectionOptions {
+                title: t(lang, "selection_title").to_string(),
+                message: t(lang, "bootcheck_esp_offer").to_string(),
+                choices: vec![
+                    SelectionChoice {
+                        label: t(lang, "bootcheck_esp_create").to_string(),
+                        enabled: true,
+                    },
+                    SelectionChoice {
+                        label: t(lang, "bootcheck_esp_skip").to_string(),
+                        enabled: true,
+                    },
+                ],
+                default_selected: vec![1],
+                ..Default::default()
+            };
             let res = show_selection(parent, &theme, lang, &opts);
             if res.cancelled {
                 outcome.result = BootCheck::Cancel;
@@ -2090,8 +2426,16 @@ mod win32_impl {
         }
 
         // -- BIOS-target bootloader downloads --
-        if !input.target_uefi {
-            let r = match input.boot_type {
+        // The non-bootable flag is the same choice as the NonBootable
+        // boot type (Rufus `BT_NON_BOOTABLE`); keep the two in sync
+        // so the checks below see one value.
+        let boot_type = if input.non_bootable {
+            BootType::NonBootable
+        } else {
+            input.boot_type
+        };
+        if !input.target_uefi && BOOT_TYPES_NEEDING_DOWNLOAD.contains(&boot_type) {
+            let r = match boot_type {
                 BootType::Grub2 => boot_check_download(
                     &input,
                     "core.img",
@@ -2139,7 +2483,7 @@ mod win32_impl {
         }
 
         // -- UEFI:NTFS needs NTFS or exFAT --
-        if input.boot_type == BootType::UefiNtfs
+        if boot_type == BootType::UefiNtfs
             && !wintogo_fs_ok(&input.fs_name)
             && !input.fs_name.eq_ignore_ascii_case("exFAT")
         {
@@ -2148,7 +2492,7 @@ mod win32_impl {
         }
 
         // -- MS-DOS needs a cluster size of at least 64 KiB --
-        if input.boot_type == BootType::MsDos && input.cluster_size < 65_536 {
+        if boot_type == BootType::MsDos && input.cluster_size < 65_536 {
             outcome.result = BootCheck::Cancel;
             return outcome;
         }
@@ -2165,6 +2509,15 @@ mod win32_impl {
         let parent = input.parent;
         std::thread::spawn(move || {
             let outcome = boot_check_run(input);
+            // Rufus posts the BootCheck value itself as the thread's
+            // exit code; KalaBoot carries it as LPARAM next to the
+            // boxed outcome, so the main window can cross-check the
+            // two. The round-trip through the wire encoding is logged
+            // here, so a broken encoding shows up in the log instead
+            // of silently reaching the main window.
+            let raw = outcome.result.raw();
+            let decoded = BootCheck::from_raw(raw);
+            crate::startup::startup_log(&format!("BootCheck finished: {decoded:?} (code {raw})"));
             let boxed = Box::new(outcome);
             let hwnd = HWND(parent as *mut c_void);
             unsafe {
@@ -2172,7 +2525,7 @@ mod win32_impl {
                     hwnd,
                     WM_APP_BOOTCHECK,
                     WPARAM(Box::into_raw(boxed) as usize),
-                    LPARAM(0),
+                    LPARAM(raw as isize),
                 );
             }
         });

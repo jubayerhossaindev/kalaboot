@@ -174,7 +174,7 @@ pub fn get_volume_id() -> u32 {
     #[cfg(windows)]
     {
         let s = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-        return volume_id_from_datetime(
+        volume_id_from_datetime(
             s.wDay,
             s.wMonth,
             s.wYear,
@@ -182,7 +182,7 @@ pub fn get_volume_id() -> u32 {
             s.wMinute,
             s.wSecond,
             s.wMilliseconds,
-        );
+        )
     }
     #[cfg(not(windows))]
     {

@@ -20,13 +20,15 @@ use std::time::{Duration, Instant};
 
 use kalaboot_core::{
     analyse_iso, check_bad_blocks, checksums_file, is_elevated, list_disks,
-    require_elevation_for_disk, save_log, verify_after_write, write_dd, write_iso_mode,
-    ChecksumSet, Disk, IsoFileSystem, IsoInfo, IsoModeOptions, Progress,
-    WueOptions as CoreWueOptions,
+    require_elevation_for_disk, save_log,
+    speed::{GuiSpeedTestSpec, SpeedTestConfig, SpeedTestUiState},
+    verify_after_write, write_dd, write_iso_mode, ChecksumSet, Disk, IsoFileSystem, IsoInfo,
+    IsoModeOptions, Progress, WueOptions as CoreWueOptions,
 };
 use windows::Win32::Foundation::{
     GetLastError, BOOL, COLORREF, FALSE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, TRUE, WPARAM,
 };
+use windows::Win32::Globalization::GetUserDefaultLCID;
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawFocusRect, DrawTextW,
     Ellipse, EndPaint, FillRect, InvalidateRect, LineTo, MoveToEx, Polygon, SelectObject,
@@ -41,29 +43,36 @@ use windows::Win32::UI::Controls::Dialogs::{
     OPENFILENAMEW,
 };
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
+use windows::Win32::UI::Controls::{BCN_DROPDOWN, NMHDR};
 use windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetDlgItem,
-    GetMessageW, GetSystemMetrics, GetWindowPlacement, IsDialogMessageW, KillTimer, LoadCursorW,
-    LoadIconW, PostMessageW, RegisterClassExW, SendMessageW, SetTimer, SetWindowPos, ShowWindow,
-    TranslateMessage, BS_AUTOCHECKBOX, BS_FLAT, BS_OWNERDRAW, BS_PUSHBUTTON, CBS_DROPDOWNLIST,
-    CB_RESETCONTENT, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, ES_AUTOHSCROLL, ES_AUTOVSCROLL,
-    ES_LEFT, ES_MULTILINE, ES_READONLY, HMENU, IDC_ARROW, IDI_APPLICATION, MSG, SM_CXSCREEN,
-    SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW,
-    SW_SHOWDEFAULT, SW_SHOWMAXIMIZED, WINDOWPLACEMENT, WINDOW_EX_STYLE, WM_APP, WM_CLOSE,
-    WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
-    WS_CLIPSIBLINGS, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE,
+    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowPlacement, IsDialogMessageW,
+    KillTimer, LoadCursorW, LoadIconW, PostMessageW, RegisterClassExW, SendMessageW, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, BS_AUTOCHECKBOX, BS_FLAT,
+    BS_OWNERDRAW, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_RESETCONTENT, CS_HREDRAW, CS_VREDRAW,
+    CW_USEDEFAULT, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_READONLY, GWL_EXSTYLE,
+    HMENU, IDC_ARROW, IDI_APPLICATION, MSG, SM_CXSCREEN, SM_CYSCREEN, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWDEFAULT,
+    SW_SHOWMAXIMIZED, WINDOWPLACEMENT, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE,
+    WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY,
+    WM_DRAWITEM, WM_ERASEBKGND, WM_NOTIFY, WM_PAINT, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
+    WS_CLIPSIBLINGS, WS_EX_LAYOUTRTL, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WS_VISIBLE,
 };
 
 use crate::darkmode_ext;
 use crate::dialogs::{show_checksum, show_settings, show_warning, show_wue, warn_box};
 use crate::dialogs_ext::{
-    start_boot_check, take_boot_check_outcome, take_fido_outcome, take_update_outcome, BootCheck,
-    BootCheckInput, BootCheckOutcome, BootType,
+    set_taskbar_state, speed_test_progress_text, start_boot_check, start_fido_download,
+    start_speed_test, take_boot_check_outcome, take_download_outcome, take_download_progress,
+    take_fido_outcome, take_fido_progress, take_speed_test_done, take_speed_test_progress,
+    take_update_outcome, taskbar_state_for_download, BootCheck, BootCheckInput, BootCheckOutcome,
+    BootType, DownloadOutcome,
 };
-use crate::i18n::{t, t1, Lang};
+use crate::i18n::{t, t1, t2, Lang};
+use crate::locales::LocaleSession;
 use crate::state::{
     format_size_gb, join_workers_timeout, status_line_lang, AppState, Checksums, ClusterSize,
     DiskView, FileSystem, PartitionScheme, Status, StatusLineInput, TargetSystem, WorkerKind,
@@ -117,6 +126,7 @@ const ID_INFO_BTN: u32 = 122;
 const ID_SETTINGS_BTN: u32 = 123;
 const ID_REFRESH_BTN: u32 = 124;
 const ID_SAVE_LOG_BTN: u32 = 131;
+const ID_SPEED_TEST: u32 = 132;
 const ID_LOG: u32 = 125;
 const ID_STATUS_LINE: u32 = 126;
 const ID_FOOTER: u32 = 127;
@@ -190,6 +200,9 @@ struct App {
     theme: Theme,
     theme_mode: ThemeMode,
     language: String,
+    /// Live locale session (locales.rs): built from the system
+    /// LCID at startup, rebuilt on language change in Settings.
+    locale_session: LocaleSession,
     telemetry: bool,
     handles: Option<Handles>,
     font: HFONT,
@@ -225,6 +238,10 @@ struct App {
     fido_url: Option<String>,
     /// A BootCheck is running on its worker thread.
     boot_check_pending: bool,
+    /// USB speed-test UI state (core `SpeedTestUiState`).
+    speed_test: SpeedTestUiState,
+    /// A speed test is running on its worker thread.
+    speed_test_pending: bool,
     /// Drive letter of the ISO mounted for Windows To Go (`None`
     /// when nothing is mounted); dismounted after the write.
     mounted_iso_letter: Option<char>,
@@ -241,6 +258,7 @@ impl App {
             theme,
             theme_mode: ThemeMode::System,
             language: "en".into(),
+            locale_session: LocaleSession::from_code("en"),
             telemetry: false,
             handles: None,
             font: HFONT::default(),
@@ -260,6 +278,8 @@ impl App {
             adv_format_open: true,
             fido_url: None,
             boot_check_pending: false,
+            speed_test: SpeedTestUiState::default(),
+            speed_test_pending: false,
             mounted_iso_letter: None,
         }
     }
@@ -786,7 +806,7 @@ fn start_boot_check_for(
         is_windows_to_go: write_mode == WriteMode::WindowsToGo,
         fs_name,
         removable: disk_view.removable,
-        windows_build: 0,
+        windows_build: host_windows_build(),
         target_uefi,
         has_efi_boot: iso_uefi,
         is_windows_1x: is_windows,
@@ -811,6 +831,65 @@ fn start_boot_check_for(
 /// Host Windows edition suffix for the Win-To-Go default edition
 /// (`Professional` → `Pro`, `Core` → `Home`, …), read from the
 /// registry like Rufus' host-edition match.
+/// "Test speed" button (core `GuiSpeedTestSpec::BUTTON_LABEL`):
+/// benchmark the selected drive on a worker thread (never the UI
+/// thread — a 64 MiB write+read blocks for seconds on a slow stick).
+/// One test at a time; the `WM_APP_SPEED_TEST_DONE` handler clears
+/// the flag. The drive letter comes from the selected disk; without
+/// one there is nothing to test.
+fn on_speed_test_clicked(hwnd: HWND) {
+    let letter = {
+        let g = app_lock();
+        g.state.selected_disk().and_then(|d| d.drive_letter)
+    };
+    let Some(letter) = letter else {
+        log_line("Select a drive with a drive letter first to test its speed.");
+        return;
+    };
+    {
+        let mut g = app_lock();
+        if g.speed_test_pending {
+            log_line("A speed test is already running.");
+            return;
+        }
+        g.speed_test_pending = true;
+        g.speed_test.start();
+    }
+    let dir = PathBuf::from(format!("{letter}:\\"));
+    start_speed_test(hwnd, dir, SpeedTestConfig::default());
+}
+
+/// Host Windows build number (Rufus `WindowsVersion.BuildNumber`),
+/// read from the registry like [`host_edition_suffix`]. Used by the
+/// BootCheck Win-To-Go old-build check (UEFI + GPT + removable
+/// needs build 15000+). `0` when unreadable — the check is then
+/// skipped.
+fn host_windows_build() -> u32 {
+    unsafe {
+        let subkey = wide(r"Software\Microsoft\Windows NT\CurrentVersion");
+        let value = wide("CurrentBuildNumber");
+        let mut buf = [0u16; 16];
+        let mut size = (buf.len() * 2) as u32;
+        let r = RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            pcw(&subkey),
+            pcw(&value),
+            RRF_RT_REG_SZ,
+            None,
+            Some(&mut buf as *mut u16 as *mut c_void),
+            Some(&mut size),
+        );
+        if r.0 != 0 {
+            return 0;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..end])
+            .trim()
+            .parse::<u32>()
+            .unwrap_or(0)
+    }
+}
+
 fn host_edition_suffix() -> String {
     unsafe {
         let subkey = wide(r"Software\Microsoft\Windows NT\CurrentVersion");
@@ -890,6 +969,7 @@ fn proceed_after_boot_check(hwnd: HWND, outcome: BootCheckOutcome) {
         wue,
         do_bad_blocks,
         bad_block_passes,
+        partition_scheme,
     ) = {
         let g = app_lock();
         let disk = g.state.selected_disk().cloned();
@@ -904,6 +984,7 @@ fn proceed_after_boot_check(hwnd: HWND, outcome: BootCheckOutcome) {
             g.state.wue.clone(),
             g.state.format.check_bad_blocks,
             g.state.format.bad_block_passes,
+            g.state.partition_scheme,
         )
     };
     let (Some(disk_view), Some(iso)) = (disk_view, iso_path) else {
@@ -993,6 +1074,9 @@ fn proceed_after_boot_check(hwnd: HWND, outcome: BootCheckOutcome) {
         f
     };
     let hwnd_addr = hwnd_addr(hwnd);
+    // Rufus `FormatThread`: BIOS (MBR) target + WinPE image ->
+    // `SetupWinPE` right after ISO extraction.
+    let is_bios_target = partition_scheme == PartitionScheme::Mbr;
     let handle = std::thread::spawn(move || {
         let hwnd = hwnd_from_addr(hwnd_addr);
         let disk = list_disks().into_iter().find(|d| d.index == disk_index);
@@ -1011,6 +1095,18 @@ fn proceed_after_boot_check(hwnd: HWND, outcome: BootCheckOutcome) {
                         },
                     );
                 };
+                // "Formatting F: (FAT32)..." — the write starts here.
+                if let Some(letter) = d.drive_letter {
+                    log_post(
+                        hwnd,
+                        &t2(
+                            ui_lang(),
+                            "log_formatting",
+                            &format!("{letter}:"),
+                            file_system.label(),
+                        ),
+                    );
+                }
                 match write_mode {
                     WriteMode::Dd => {
                         // FR-21 bad-block check first when enabled.
@@ -1100,8 +1196,27 @@ fn proceed_after_boot_check(hwnd: HWND, outcome: BootCheckOutcome) {
                             check_bad_blocks: do_bad_blocks,
                             bad_block_passes,
                         };
-                        write_iso_mode(&iso_path, &d, &options, &mut cb, cancel.as_ref())
-                            .map_err(|e| format!("{e:?}"))
+                        let mut result =
+                            write_iso_mode(&iso_path, &d, &options, &mut cb, cancel.as_ref())
+                                .map_err(|e| format!("{e:?}"));
+                        if result.is_ok() && is_bios_target {
+                            // Rufus `FormatThread`: BIOS target + WinPE
+                            // image -> `SetupWinPE` right after
+                            // extraction. Safe no-op (`Ok(false)`) when
+                            // the image is not WinPE.
+                            if let Some(letter) = d.drive_letter {
+                                let root = std::path::PathBuf::from(format!("{letter}:\\"));
+                                result = wue_ext::apply_winpe_fixup(letter, &root)
+                                    .map(|_| ())
+                                    .map_err(|e| format!("WinPE setup failed: {e}"));
+                            } else {
+                                log_post(
+                                    hwnd,
+                                    "WinPE fixup skipped: target volume has no drive letter.",
+                                );
+                            }
+                        }
+                        result
                     }
                     WriteMode::WindowsToGo => {
                         let result = (|| -> Result<(), String> {
@@ -1135,10 +1250,24 @@ fn proceed_after_boot_check(hwnd: HWND, outcome: BootCheckOutcome) {
                                 return Err(format!("bcdboot failed with exit code {code}"));
                             }
                             // WUE customizations (unattend + LabConfig).
+                            // Arch + UI language come from the image
+                            // itself (Rufus: CreateUnattendXml(arch, …)
+                            // + GetUILanguage()), not from defaults.
+                            let wim_index = wintogo_index.max(0) as u32;
+                            let boot_wim = wue_ext::boot_wim_path_for(&wim);
                             let opts = wue_ext::UnattendOptions {
                                 flags: wue_flags,
                                 username: wue.local_account_username.clone(),
-                                edition_index: wintogo_index.max(0) as u32,
+                                edition_index: wim_index,
+                                arch: wue_ext::unattend_arch_from_wim(
+                                    &wim,
+                                    // 0-based image position (the WIM
+                                    // INDEX attribute is 1-based).
+                                    (wim_index.max(1) - 1) as usize,
+                                )
+                                .unwrap_or(wue_ext::UnattendArch::Amd64),
+                                ui_language: wue_ext::get_ui_language(&boot_wim)
+                                    .unwrap_or_else(|_| "en-US".to_string()),
                                 ..Default::default()
                             };
                             if let Some(xml) = wue_ext::create_unattend_xml(&opts) {
@@ -1154,7 +1283,7 @@ fn proceed_after_boot_check(hwnd: HWND, outcome: BootCheckOutcome) {
                                     wue_flags,
                                     Some(&xml_str),
                                     None,
-                                    None,
+                                    Some(&boot_wim),
                                 )
                                 .map_err(|e| format!("{e}"))?;
                             }
@@ -1557,7 +1686,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
 
     ctl(
         "STATIC",
-        t(lang, "device"),
+        &g.locale_session.text("device"),
         ST_LEFT,
         m,
         132,
@@ -1582,7 +1711,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
 
     ctl(
         "STATIC",
-        t(lang, "boot_selection"),
+        &g.locale_session.text("boot_selection"),
         ST_LEFT,
         m,
         198,
@@ -1649,7 +1778,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
 
     ctl(
         "STATIC",
-        t(lang, "partition_scheme"),
+        &g.locale_session.text("partition_scheme"),
         ST_LEFT,
         m,
         330,
@@ -1661,7 +1790,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
     );
     ctl(
         "STATIC",
-        t(lang, "target_system"),
+        &g.locale_session.text("target_system"),
         ST_LEFT,
         292,
         330,
@@ -1733,7 +1862,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
 
     ctl(
         "STATIC",
-        t(lang, "volume_label"),
+        &g.locale_session.text("volume_label"),
         ST_LEFT,
         m,
         448,
@@ -1758,7 +1887,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
 
     ctl(
         "STATIC",
-        t(lang, "file_system"),
+        &g.locale_session.text("file_system"),
         ST_LEFT,
         m,
         514,
@@ -1770,7 +1899,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
     );
     ctl(
         "STATIC",
-        t(lang, "cluster_size"),
+        &g.locale_session.text("cluster_size"),
         ST_LEFT,
         292,
         514,
@@ -1995,6 +2124,18 @@ fn create_controls(hwnd: HWND, g: &mut App) {
         32,
         hwnd,
         ID_SAVE_LOG_BTN,
+        font,
+    );
+    ctl(
+        "BUTTON",
+        GuiSpeedTestSpec::BUTTON_LABEL,
+        BS_PUSHBUTTON | ST_TABSTOP,
+        228,
+        888,
+        92,
+        32,
+        hwnd,
+        ID_SPEED_TEST,
         font,
     );
 
@@ -2361,6 +2502,40 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             // window from appearing.
             refresh_disks();
             crate::startup::startup_log("WM_CREATE: disk refresh started on worker thread");
+            // Locale detection (Rufus `get_locale_from_lcid`): the
+            // system LCID picks the UI locale; a `rufus.loc` /
+            // `embedded.loc` next to the exe overlays it, exactly
+            // like Rufus `get_loc_data_file`.
+            {
+                let lcid = unsafe { GetUserDefaultLCID() };
+                let mut session = LocaleSession::from_system_lcid(lcid);
+                match crate::locales::find_loc_file_text() {
+                    Some((path, text)) => match session.load_loc_file(&text) {
+                        Ok(report) => log_line(&format!(
+                            "{}: {} — {report} ({} embedded strings)",
+                            session.rufus_text("MSG_138"),
+                            path.display(),
+                            session.embedded_string_count(),
+                        )),
+                        Err(e) => log_line(&format!(
+                            "{}: {e}",
+                            session.log_fmt("MSG_322", &[&path.display().to_string()]),
+                        )),
+                    },
+                    None => log_line(&format!(
+                        "{}: {} ({})",
+                        session.rufus_text("MSG_138"),
+                        session.display_name(),
+                        session.code(),
+                    )),
+                }
+                // Right-to-left locales mirror the main dialog
+                // (Rufus `right_to_left_mode`).
+                if session.is_rtl() {
+                    apply_rtl_layout(hwnd);
+                }
+                app_lock().locale_session = session;
+            }
             log_line(&t1(ui_lang(), "log_ready", VERSION));
             layout_dynamic();
             crate::startup::startup_log("WM_CREATE: layout done — posting startup checks");
@@ -2565,17 +2740,39 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     let mut tele = app_lock().telemetry;
                     let cur = Lang::from_code(&lang);
                     if show_settings(hwnd, theme, cur, &mut mode, &mut lang, &mut tele) {
-                        let mut g = app_lock();
-                        g.theme_mode = mode;
-                        g.language = lang;
-                        g.telemetry = tele;
-                        drop(g);
+                        // Rebuild the locale session from the new
+                        // language (Rufus `get_locale_from_name`)
+                        // and log the change in the new locale.
+                        // `log_line` locks APP, so it runs before
+                        // the lock below is taken.
+                        let session = LocaleSession::from_code(&lang);
+                        let rtl = session.is_rtl();
+                        log_line(&format!(
+                            "{}: {} — {}",
+                            session.rufus_text("MSG_138"),
+                            session.display_name(),
+                            session.log("MSG_273"),
+                        ));
+                        {
+                            let mut g = app_lock();
+                            g.theme_mode = mode;
+                            g.language = lang;
+                            g.telemetry = tele;
+                            g.locale_session = session;
+                        }
+                        if rtl {
+                            apply_rtl_layout(hwnd);
+                        }
                         apply_theme();
                     }
                     LRESULT(0)
                 }
                 (ID_REFRESH_BTN, BN_CLICKED) => {
                     refresh_disks();
+                    LRESULT(0)
+                }
+                (ID_SPEED_TEST, BN_CLICKED) => {
+                    on_speed_test_clicked(hwnd);
                     LRESULT(0)
                 }
                 (ID_ADV_DRIVE, BN_CLICKED) => {
@@ -2770,6 +2967,28 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 }
                 _ => DefWindowProcW(hwnd, msg, wparam, lparam),
             }
+        }
+        WM_NOTIFY => {
+            // SELECT split button (Rufus `CheckForFidoThread` turns
+            // it into a split button when a FIDO URL is found): the
+            // dropdown arrow starts the FIDO download. The main
+            // button click still opens the file picker (see the
+            // `ID_SELECT` `WM_COMMAND` arm). Only one action exists,
+            // so no popup menu — the dropdown starts the download
+            // directly.
+            let hdr = unsafe { &*(lparam.0 as *const NMHDR) };
+            if hdr.idFrom as u32 == ID_SELECT && hdr.code == BCN_DROPDOWN {
+                match app_lock().fido_url.clone() {
+                    Some(url) => {
+                        log_line("Downloading Windows ISO via FIDO…");
+                        start_fido_download(hwnd, url);
+                    }
+                    None => {
+                        log_line("FIDO is not available (no script URL found).");
+                    }
+                }
+            }
+            LRESULT(0)
         }
         WM_TIMER => {
             if wparam.0 == TIMER_ID {
@@ -3046,6 +3265,16 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
         }
         crate::dialogs_ext::WM_APP_BOOTCHECK => {
             let outcome = unsafe { take_boot_check_outcome(wparam) };
+            // The worker posts the BootCheck code as LPARAM too
+            // (see dialogs_ext::start_boot_check); it must agree
+            // with the boxed outcome.
+            let raw = crate::dialogs_ext::BootCheck::from_raw(lparam.0 as i32);
+            if raw != outcome.result {
+                log_line(&format!(
+                    "BootCheck LPARAM/result mismatch: {raw:?} vs {:?}",
+                    outcome.result
+                ));
+            }
             {
                 let mut g = app_lock();
                 g.boot_check_pending = false;
@@ -3066,6 +3295,108 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     update_ui();
                 }
             }
+            LRESULT(0)
+        }
+        crate::dialogs_ext::WM_APP_DOWNLOAD_PROGRESS => {
+            let p = unsafe { take_download_progress(wparam) };
+            let text = p.display_text();
+            {
+                let mut g = app_lock();
+                g.state.percent = p.percent();
+                g.state.bytes_per_sec = p.bytes_per_sec;
+                g.state.eta_secs = p.eta_secs();
+            }
+            // Show the download in the main progress bar + status line
+            // without changing Status (there is no Downloading variant
+            // yet — state.rs work): mirrors the WM_APP_VERIFY_PROGRESS
+            // handler, which also paints directly instead of calling
+            // update_ui (update_ui would repaint the bar from Status
+            // and erase the download progress).
+            let (dark, track, hd_progress, hd_status) = {
+                let g = app_lock();
+                (
+                    g.theme.dark,
+                    g.theme.track,
+                    g.handles.as_ref().map(|h| h.progress),
+                    g.handles.as_ref().map(|h| h.status_line),
+                )
+            };
+            if let (Some(hd_progress), Some(hd_status)) = (hd_progress, hd_status) {
+                set_progress_view(p.percent() / 100.0, text.clone(), dark, track);
+                set_text(hd_progress, &text);
+                unsafe {
+                    let _ = InvalidateRect(hd_progress, None, TRUE);
+                }
+                set_text(hd_status, &text);
+            }
+            let _ = crate::taskbar::win::set_progress_percent(
+                hwnd,
+                crate::dialogs_ext::TaskbarProgressState::Normal,
+                p.percent() as u32,
+            );
+            LRESULT(0)
+        }
+        crate::dialogs_ext::WM_APP_DOWNLOAD_DONE => {
+            let outcome = unsafe { take_download_outcome(wparam) };
+            let tb_state = taskbar_state_for_download(&outcome);
+            let _ = set_taskbar_state(hwnd, tb_state);
+            match &*outcome {
+                DownloadOutcome::Completed { bytes } => {
+                    log_line(&format!("Download finished: {bytes} bytes."));
+                }
+                DownloadOutcome::Failed(e) => {
+                    log_line(&format!("Download failed: {e}"));
+                }
+                DownloadOutcome::Cancelled => {
+                    log_line("Download cancelled.");
+                }
+            }
+            update_ui();
+            LRESULT(0)
+        }
+        crate::dialogs_ext::WM_APP_FIDO_PROGRESS => {
+            let p = unsafe { take_fido_progress(wparam) };
+            let text = p.display_text();
+            log_line(&text);
+            if let Some(hd_status) = app_lock().handles.as_ref().map(|h| h.status_line) {
+                set_text(hd_status, &text);
+            }
+            LRESULT(0)
+        }
+        crate::dialogs_ext::WM_APP_SPEED_TEST_PROGRESS => {
+            let msg = unsafe { take_speed_test_progress(wparam) };
+            let text = {
+                let mut g = app_lock();
+                g.speed_test.on_progress(msg.progress, msg.phase);
+                speed_test_progress_text(&g.speed_test)
+            };
+            if let Some(hd_status) = app_lock().handles.as_ref().map(|h| h.status_line) {
+                set_text(hd_status, &text);
+            }
+            LRESULT(0)
+        }
+        crate::dialogs_ext::WM_APP_SPEED_TEST_DONE => {
+            let msg = unsafe { take_speed_test_done(wparam) };
+            {
+                let mut g = app_lock();
+                g.speed_test_pending = false;
+                if let Some(result) = &msg.result {
+                    g.speed_test.finish(result.clone());
+                } else if let Some(e) = &msg.error {
+                    g.speed_test.fail(e.clone());
+                }
+            }
+            let text = msg.display_text();
+            log_line(&text);
+            if let Some(hd_status) = app_lock().handles.as_ref().map(|h| h.status_line) {
+                set_text(hd_status, &text);
+            }
+            if msg.is_success() {
+                if let Some(follow_up) = app_lock().speed_test.recommended_follow_up() {
+                    log_line(follow_up);
+                }
+            }
+            update_ui();
             LRESULT(0)
         }
         WM_CLOSE => {
@@ -3130,6 +3461,26 @@ fn cycle_theme() {
     apply_theme();
     let label = next.label();
     log_line(&t1(ui_lang(), "log_theme_changed", label));
+}
+
+/// Mirror the main dialog for right-to-left locales (Rufus
+/// `right_to_left_mode`): set `WS_EX_LAYOUTRTL` on the main window
+/// and force a frame recalculation. Called from `WM_CREATE` after
+/// locale detection and after a language change in Settings.
+fn apply_rtl_layout(hwnd: HWND) {
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYOUTRTL.0 as isize);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND::default(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
+        );
+    }
 }
 
 /// Re-resolve the theme from the mode + OS setting and repaint everything.
@@ -3197,8 +3548,10 @@ fn apply_saved_placement(hwnd: HWND) -> bool {
 /// failures are ignored, like any other settings write).
 fn save_current_placement(hwnd: HWND) {
     unsafe {
-        let mut wp = WINDOWPLACEMENT::default();
-        wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+        let mut wp = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
         if GetWindowPlacement(hwnd, &mut wp).is_ok() {
             let placement = crate::uia::WindowPlacement {
                 x: wp.rcNormalPosition.left,

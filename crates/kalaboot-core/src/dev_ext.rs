@@ -811,8 +811,10 @@ pub mod win {
         )?;
         let result = (|| {
             // `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX`.
-            let mut conn = USB_NODE_CONNECTION_INFORMATION_EX::default();
-            conn.ConnectionIndex = port;
+            let mut conn = USB_NODE_CONNECTION_INFORMATION_EX {
+                ConnectionIndex: port,
+                ..Default::default()
+            };
             let conn_bytes = unsafe {
                 std::slice::from_raw_parts_mut(
                     &mut conn as *mut USB_NODE_CONNECTION_INFORMATION_EX as *mut u8,
@@ -864,9 +866,11 @@ pub mod win {
                 }
             } else {
                 // `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX_V2`.
-                let mut v2 = USB_NODE_CONNECTION_INFORMATION_EX_V2::default();
-                v2.ConnectionIndex = port;
-                v2.Length = std::mem::size_of::<USB_NODE_CONNECTION_INFORMATION_EX_V2>() as u32;
+                let mut v2 = USB_NODE_CONNECTION_INFORMATION_EX_V2 {
+                    ConnectionIndex: port,
+                    Length: std::mem::size_of::<USB_NODE_CONNECTION_INFORMATION_EX_V2>() as u32,
+                    ..Default::default()
+                };
                 let v2_bytes = unsafe {
                     std::slice::from_raw_parts_mut(
                         &mut v2 as *mut USB_NODE_CONNECTION_INFORMATION_EX_V2 as *mut u8,

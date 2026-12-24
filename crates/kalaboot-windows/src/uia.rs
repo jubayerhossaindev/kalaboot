@@ -67,6 +67,32 @@ pub fn uia_exposes_value(kind: UiaControlKind) -> bool {
     matches!(kind, UiaControlKind::ProgressBar)
 }
 
+/// The UIA control kind a Win32 window class is. Standard controls
+/// (`ComboBox`, `Edit`) expose themselves through the default MSAA/UIA
+/// provider and need no custom provider; owner-drawn buttons and the
+/// custom progress bar (`KalaBootProgress`, `msctls_progress32`) do.
+/// Class names compare case-insensitively — `GetClassNameW` returns
+/// the name as registered (`"Button"`, not `"BUTTON"`).
+/// [`subclass_accessible_control`] uses this to refuse standard
+/// controls by their real class.
+pub fn uia_kind_from_class_name(class: &str) -> Option<UiaControlKind> {
+    if class.eq_ignore_ascii_case("Button") {
+        Some(UiaControlKind::Button)
+    } else if class.eq_ignore_ascii_case("ToolbarWindow32") {
+        Some(UiaControlKind::ToolbarButton)
+    } else if class.eq_ignore_ascii_case("ComboBox") {
+        Some(UiaControlKind::ComboBox)
+    } else if class.eq_ignore_ascii_case("Edit") {
+        Some(UiaControlKind::Edit)
+    } else if class.eq_ignore_ascii_case("msctls_progress32")
+        || class.eq_ignore_ascii_case("KalaBootProgress")
+    {
+        Some(UiaControlKind::ProgressBar)
+    } else {
+        None
+    }
+}
+
 /// Clamp a progress value to a UIA `RangeValue` percent (0–100), the
 /// same clamping Rufus `UpdateProgress` applies to the bar.
 pub fn progress_percent(done: u64, total: u64) -> u8 {
@@ -102,6 +128,18 @@ pub fn rufus_toolbar_accessible_names() -> [(&'static str, &'static str); 6] {
         ("advanced_device_toolbar", "Show advanced drive properties"), // MSG_119
         ("advanced_format_toolbar", "Show advanced format options"),   // MSG_120
     ]
+}
+
+/// Look up one Rufus toolbar accessible name by its control key
+/// (`"save_toolbar"`, `"hash_toolbar"`, …). `None` for anything else —
+/// display names (including localized ones) are not keys.
+/// [`set_accessible_name_no_text`] resolves keys through this, so a
+/// caller may pass a Rufus key instead of a display name.
+pub fn rufus_toolbar_accessible_name(key: &str) -> Option<&'static str> {
+    rufus_toolbar_accessible_names()
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| *v)
 }
 
 // ---------------------------------------------------------------------------
@@ -445,14 +483,14 @@ mod win32_impl {
     use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
     use windows::Win32::System::Registry::{
-        RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD,
+        RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
     };
     use windows::Win32::UI::Accessibility::{
         CLSID_AccPropServices, IAccPropServices, IInvokeProvider, IInvokeProvider_Vtbl,
         IRangeValueProvider, IRangeValueProvider_Vtbl, IRawElementProviderSimple,
         IRawElementProviderSimple_Vtbl, Name_Property_GUID, ProviderOptions,
-        ProviderOptions_ServerSideProvider, UIA_InvokePatternId, UIA_RangeValuePatternId,
-        UiaHostProviderFromHwnd, UiaReturnRawElementProvider,
+        ProviderOptions_ServerSideProvider, UIA_RangeValuePatternId, UiaHostProviderFromHwnd,
+        UiaReturnRawElementProvider,
     };
     use windows::Win32::UI::Controls::PBM_GETPOS;
     use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
@@ -464,9 +502,10 @@ mod win32_impl {
         remove_window_subclass as RemoveWindowSubclass, set_window_subclass as SetWindowSubclass,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreatePopupMenu, DestroyMenu, InsertMenuW, SendMessageW, SetWindowTextW, TrackPopupMenuEx,
-        BM_CLICK, CHILDID_SELF, MF_BYPOSITION, MF_CHECKED, MF_STRING, OBJID_CLIENT, TPMPARAMS,
-        TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_TOPALIGN, WM_GETOBJECT, WM_NCDESTROY,
+        CreatePopupMenu, DestroyMenu, GetClassNameW, GetSystemMetrics, InsertMenuW, SendMessageW,
+        SetWindowTextW, TrackPopupMenuEx, BM_CLICK, CHILDID_SELF, MF_BYPOSITION, MF_CHECKED,
+        MF_STRING, OBJID_CLIENT, SM_CXSCREEN, SM_CYSCREEN, TPMPARAMS, TPM_LEFTALIGN, TPM_RETURNCMD,
+        TPM_RIGHTALIGN, TPM_TOPALIGN, WM_GETOBJECT, WM_NCDESTROY,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -508,7 +547,9 @@ mod win32_impl {
         }
 
         fn live_value(&self) -> f64 {
-            if self.kind != UiaControlKind::ProgressBar {
+            // Only the progress bar exposes a value (see
+            // [`uia_exposes_value`]); anything else reports 0.
+            if !uia_exposes_value(self.kind) {
                 return 0.0;
             }
             // PBM_GETPOS on the custom progress window returns the
@@ -530,15 +571,15 @@ mod win32_impl {
             &self,
             patternid: windows::Win32::UI::Accessibility::UIA_PATTERN_ID,
         ) -> windows::core::Result<()> {
-            let wanted = match self.kind {
-                UiaControlKind::ProgressBar => UIA_RangeValuePatternId,
-                UiaControlKind::Button | UiaControlKind::ToolbarButton => UIA_InvokePatternId,
-                _ => return Err(windows::core::Error::from_hresult(E_NOINTERFACE)),
-            };
-            if patternid != wanted {
-                return Err(windows::core::Error::from_hresult(E_NOINTERFACE));
+            // The pure model decides which patterns a kind exposes
+            // ([`provider_pattern_ids`]: progress bar → RangeValue,
+            // buttons → Invoke, anything else → none); asking for any
+            // other pattern is E_NOINTERFACE.
+            if provider_pattern_ids(self.kind).contains(&(patternid.0 as u32)) {
+                Ok(())
+            } else {
+                Err(windows::core::Error::from_hresult(E_NOINTERFACE))
             }
-            Ok(())
         }
 
         fn property_value(
@@ -568,7 +609,13 @@ mod win32_impl {
 
         // -- IRangeValueProvider (progress bar only) --
         fn range_value(&self) -> windows::core::Result<f64> {
-            Ok(self.live_value())
+            // The RangeValue the provider reports is the clamped
+            // integer percent ([`progress_percent`] — the same
+            // clamping Rufus `UpdateProgress` applies), so a screen
+            // reader never hears a stale or out-of-range value.
+            // `PBM_GETPOS` already returns an integer 0–100, so this
+            // is a no-op for the live bar and a guard for anything else.
+            Ok(progress_percent(self.live_value() as u64, 100) as f64)
         }
 
         fn range_set_value(&self, _val: f64) -> windows::core::Result<()> {
@@ -928,12 +975,17 @@ mod win32_impl {
         kind: UiaControlKind,
         name: &str,
     ) -> IRawElementProviderSimple {
+        // An empty name falls back to the control-type name
+        // ([`accessible_name`] over [`uia_control_type`]: "Button",
+        // "ProgressBar", …) so a screen reader never gets an empty
+        // accName from a provider.
+        let name = accessible_name(Some(name), uia_control_type(kind));
         let obj = Box::new(ProviderObject {
             simple_vtbl: &SIMPLE_VTBL,
             range_vtbl: &RANGE_VTBL,
             invoke_vtbl: &INVOKE_VTBL,
             ref_count: std::sync::atomic::AtomicU32::new(1),
-            inner: KalaBootProvider::new(kind, name.to_string(), hwnd),
+            inner: KalaBootProvider::new(kind, name, hwnd),
         });
         let ptr = Box::into_raw(obj) as *mut c_void;
         // Takes ownership of the initial reference.
@@ -987,7 +1039,13 @@ mod win32_impl {
     /// would replace the glyph with the name and break the approved
     /// UI. Only the `IAccPropServices` `Name` property is set, which
     /// is what screen readers announce.
+    ///
+    /// A Rufus toolbar key (`"save_toolbar"`, `"hash_toolbar"`, …)
+    /// resolves to its canonical English name via
+    /// [`rufus_toolbar_accessible_name`]; anything else — the
+    /// localized display names `app.rs` passes — is used as-is.
     pub fn set_accessible_name_no_text(hwnd: HWND, name: &str) -> Result<(), UiaError> {
+        let name = rufus_toolbar_accessible_name(name).unwrap_or(name);
         unsafe {
             let w = wide(name);
             if let Some(svc) = acc_prop_services() {
@@ -1063,16 +1121,51 @@ mod win32_impl {
         }
     }
 
+    /// The window class name of `hwnd` (`GetClassNameW`), if it can
+    /// be read. Used by [`subclass_accessible_control`] to refuse
+    /// standard controls by their real class.
+    fn window_class_name(hwnd: HWND) -> Option<String> {
+        unsafe {
+            let mut buf = [0u16; 64];
+            let len = GetClassNameW(hwnd, &mut buf);
+            if len > 0 {
+                Some(String::from_utf16_lossy(&buf[..len as usize]))
+            } else {
+                None
+            }
+        }
+    }
+
     /// Subclass an owner-drawn control (START / CANCEL button, custom
     /// progress bar) so `WM_GETOBJECT` returns a [`KalaBootProvider`].
     /// The subclass (and its state) is removed automatically on
     /// `WM_NCDESTROY`; call [`unsubclass_accessible_control`] to remove
     /// it earlier.
+    ///
+    /// Standard controls (combo box, edit) are refused with
+    /// [`UiaError::Unsupported`]: they already expose themselves
+    /// through the default MSAA/UIA provider, and a custom provider
+    /// subclass would shadow it. The refusal is by real window class
+    /// ([`uia_kind_from_class_name`]), not by the `kind` argument.
+    /// Re-subclassing an already-subclassed control is idempotent:
+    /// any stale subclass is removed first, so its state is freed
+    /// instead of stacking a second subclass entry. On success the
+    /// control also gets its Rufus accessible name
+    /// ([`set_accessible_name`]: text + MSAA `Name` property),
+    /// best-effort — a COM failure must not fail the subclass.
     pub fn subclass_accessible_control(
         hwnd: HWND,
         kind: UiaControlKind,
         name: &str,
     ) -> Result<(), UiaError> {
+        if let Some(actual) = window_class_name(hwnd).and_then(|c| uia_kind_from_class_name(&c)) {
+            if matches!(actual, UiaControlKind::ComboBox | UiaControlKind::Edit) {
+                return Err(UiaError::Unsupported(
+                    "standard control: the default MSAA provider answers",
+                ));
+            }
+        }
+        let _ = unsubclass_accessible_control(hwnd);
         let state = Box::new(AccessibleControlState {
             kind,
             name: name.to_string(),
@@ -1082,6 +1175,7 @@ mod win32_impl {
             if SetWindowSubclass(hwnd, Some(accessible_subclass_proc), UIA_SUBCLASS_ID, ptr)
                 .as_bool()
             {
+                let _ = set_accessible_name(hwnd, name);
                 Ok(())
             } else {
                 let code = GetLastError().0;
@@ -1123,41 +1217,64 @@ mod win32_impl {
 
     /// Save the window placement to the registry (`RegSetKeyValueW`,
     /// `Win32_System_Registry`). Only writes when called — tests never
-    /// call this.
+    /// call this. One `REG_SZ` value, `"Placement"`, holds the
+    /// settings string ([`WindowPlacement::serialize`]:
+    /// `"x,y,w,h,maximized"`); [`load_window_placement`] still reads
+    /// the older five-`REG_DWORD` layout for installs that saved it
+    /// (those orphaned values are left alone — harmless).
     pub fn save_window_placement(p: &WindowPlacement) -> Result<(), UiaError> {
         unsafe {
             let key = wide(WINDOW_KEY);
-            let fields: [(&str, u32); 5] = [
-                ("X", p.x as u32),
-                ("Y", p.y as u32),
-                ("Width", p.width as u32),
-                ("Height", p.height as u32),
-                ("Maximized", p.maximized as u32),
-            ];
-            for (name, value) in fields {
-                let vname = wide(name);
-                // NOTE: windows 0.58's `RegSetValueW` sets only the
-                // subkey's *default* value (no value name), so named
-                // values need `RegSetKeyValueW`.
-                let status = RegSetKeyValueW(
-                    HKEY_CURRENT_USER,
-                    windows::core::PCWSTR(key.as_ptr()),
-                    windows::core::PCWSTR(vname.as_ptr()),
-                    REG_DWORD.0,
-                    Some(&value as *const _ as *const std::ffi::c_void),
-                    std::mem::size_of::<u32>() as u32,
-                );
-                if status.0 != 0 {
-                    return Err(UiaError::Win32(status.0));
-                }
+            let vname = wide("Placement");
+            // NOTE: windows 0.58's `RegSetValueW` sets only the
+            // subkey's *default* value (no value name), so named
+            // values need `RegSetKeyValueW`.
+            let value = wide(&p.serialize());
+            let status = RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                windows::core::PCWSTR(key.as_ptr()),
+                windows::core::PCWSTR(vname.as_ptr()),
+                REG_SZ.0,
+                Some(value.as_ptr() as *const std::ffi::c_void),
+                (value.len() * std::mem::size_of::<u16>()) as u32,
+            );
+            if status.0 != 0 {
+                return Err(UiaError::Win32(status.0));
             }
             Ok(())
         }
     }
 
-    /// Load the saved window placement (`RegGetValueW`). Returns `None`
-    /// when nothing was ever saved (fresh install) or a value is bad.
-    pub fn load_window_placement() -> Option<WindowPlacement> {
+    /// Read the current-format placement: one `REG_SZ` `"Placement"`
+    /// holding the settings string ([`WindowPlacement::parse`]).
+    /// `None` when nothing was saved in this format or it is invalid.
+    fn load_placement_string() -> Option<WindowPlacement> {
+        unsafe {
+            let key = wide(WINDOW_KEY);
+            let vname = wide("Placement");
+            let mut buf = [0u16; 64];
+            let mut size = (buf.len() * std::mem::size_of::<u16>()) as u32;
+            let status = RegGetValueW(
+                HKEY_CURRENT_USER,
+                windows::core::PCWSTR(key.as_ptr()),
+                windows::core::PCWSTR(vname.as_ptr()),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr() as *mut std::ffi::c_void),
+                Some(&mut size),
+            );
+            if status.0 != 0 {
+                return None;
+            }
+            let chars = (size as usize / std::mem::size_of::<u16>()).min(buf.len());
+            let s = String::from_utf16_lossy(&buf[..chars]);
+            WindowPlacement::parse(s.trim_matches('\0').trim())
+        }
+    }
+
+    /// Read the legacy placement: five `REG_DWORD` values (`X`, `Y`,
+    /// `Width`, `Height`, `Maximized`). `None` when any is missing.
+    fn load_placement_dwords() -> Option<WindowPlacement> {
         unsafe {
             let key = wide(WINDOW_KEY);
             let read = |name: &str| -> Option<u32> {
@@ -1187,6 +1304,44 @@ mod win32_impl {
                 maximized: read("Maximized")? != 0,
             })
         }
+    }
+
+    /// Default main-window size, mirroring `app.rs` `WIN_W` / `WIN_H`
+    /// (the main window is created at a fixed size).
+    const DEFAULT_WINDOW_WIDTH: i32 = 580;
+    const DEFAULT_WINDOW_HEIGHT: i32 = 1120;
+
+    /// The default placement: the default-size window centred on the
+    /// primary screen ([`center_position`], Rufus `CenterDialog`,
+    /// `stdlg.c`). `None` when the screen size cannot be read.
+    fn centered_default_placement() -> Option<WindowPlacement> {
+        unsafe {
+            let (cx, cy) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+            if cx <= 0 || cy <= 0 {
+                return None;
+            }
+            let (x, y) = center_position(None, cx, cy, DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT);
+            Some(WindowPlacement {
+                x,
+                y,
+                width: DEFAULT_WINDOW_WIDTH,
+                height: DEFAULT_WINDOW_HEIGHT,
+                maximized: false,
+            })
+        }
+    }
+
+    /// Load the saved window placement (`RegGetValueW`). Tries the
+    /// current string format first, then the legacy five-`DWORD`
+    /// layout. When nothing was ever saved (fresh install) it returns
+    /// the default placement centred on the primary screen — Rufus
+    /// `CenterDialog` behaviour — so a first-run window opens centred
+    /// instead of at Windows' cascade position; `None` only when even
+    /// the screen size cannot be read.
+    pub fn load_window_placement() -> Option<WindowPlacement> {
+        load_placement_string()
+            .or_else(load_placement_dwords)
+            .or_else(centered_default_placement)
     }
 
     /// Rufus `ShowLanguageMenu` popup — real: builds a popup menu from
@@ -1278,6 +1433,53 @@ mod tests {
         assert!(uia_exposes_value(UiaControlKind::ProgressBar));
         assert!(!uia_exposes_value(UiaControlKind::Button));
         assert!(!uia_exposes_value(UiaControlKind::Edit));
+    }
+
+    #[test]
+    fn class_name_to_kind() {
+        assert_eq!(
+            uia_kind_from_class_name("Button"),
+            Some(UiaControlKind::Button)
+        );
+        // Class names compare case-insensitively: app.rs creates
+        // buttons with "BUTTON", GetClassNameW returns "Button".
+        assert_eq!(
+            uia_kind_from_class_name("BUTTON"),
+            Some(UiaControlKind::Button)
+        );
+        assert_eq!(
+            uia_kind_from_class_name("ToolbarWindow32"),
+            Some(UiaControlKind::ToolbarButton)
+        );
+        assert_eq!(
+            uia_kind_from_class_name("ComboBox"),
+            Some(UiaControlKind::ComboBox)
+        );
+        assert_eq!(uia_kind_from_class_name("Edit"), Some(UiaControlKind::Edit));
+        assert_eq!(
+            uia_kind_from_class_name("msctls_progress32"),
+            Some(UiaControlKind::ProgressBar)
+        );
+        assert_eq!(
+            uia_kind_from_class_name("KalaBootProgress"),
+            Some(UiaControlKind::ProgressBar)
+        );
+        assert_eq!(uia_kind_from_class_name("Static"), None);
+    }
+
+    #[test]
+    fn toolbar_name_lookup() {
+        assert_eq!(
+            rufus_toolbar_accessible_name("save_toolbar"),
+            Some("Save log")
+        );
+        assert_eq!(
+            rufus_toolbar_accessible_name("multi_toolbar"),
+            Some("Select language")
+        );
+        // Display names (including localized ones) are not keys.
+        assert_eq!(rufus_toolbar_accessible_name("Save log"), None);
+        assert_eq!(rufus_toolbar_accessible_name("nope"), None);
     }
 
     #[test]

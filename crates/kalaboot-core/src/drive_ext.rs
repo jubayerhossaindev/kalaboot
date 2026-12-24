@@ -881,7 +881,7 @@ pub mod win {
         let mount_point = format!("{}:\\", drive_letter.to_ascii_uppercase());
         if volume_name.starts_with("\\\\?\\GLOBALROOT") {
             let dos_name = format!("{}:", drive_letter.to_ascii_uppercase());
-            let target = &volume_name["\\\\?\\GLOBALROOT".len()..];
+            let target = volume_name.strip_prefix("\\\\?\\GLOBALROOT").unwrap_or("");
             let dos_w = to_wide(&dos_name);
             let target_w = to_wide(target);
             unsafe {
@@ -1045,7 +1045,7 @@ pub mod win {
     pub fn remove_drive_letters(drive_index: u32, return_last: bool) -> Result<Option<char>> {
         let letters = get_drive_letters(drive_index)?;
         if letters.is_empty() {
-            return Ok(get_unused_drive_letter()?);
+            return get_unused_drive_letter();
         }
         for &letter in &letters {
             let _ = remove_dos_device(letter);

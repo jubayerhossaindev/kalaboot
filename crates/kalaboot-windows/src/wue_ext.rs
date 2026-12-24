@@ -18,7 +18,10 @@
 //!   (`parse_win_version_from_wim_xml`, `parse_editions_from_wim_xml`,
 //!   `ui_language_from_wim_xml`);
 //! * the WinPE `setupldr.bin` byte patches (`patch_setupldr_crc`,
-//!   `patch_rdisk_zero`, `replace_path_in_image`).
+//!   `patch_rdisk_zero`, `replace_path_in_image`); `setup_winpe`
+//!   runs them for BIOS targets from `apply_windows_customization`
+//!   / `apply_winpe_fixup`, with `detect_winpe_kind` reading
+//!   Rufus' `img_report.winpe` bits off the extracted tree.
 //!
 //! The parts that need `wimlib`, the live target drive, or DISM are
 //! stubs that say so (`populate_windows_version`, `setup_win_to_go`,
@@ -61,6 +64,14 @@ pub const UNATTEND_FULL_MASK: u32 = 0x01FFF;
 /// Special flag for Windows To Go (not part of the XML flags).
 #[cfg(windows)]
 pub const UNATTEND_WINDOWS_TO_GO: u32 = 0x10000;
+/// Pseudo-flag for [`apply_windows_customization`]: the target is a
+/// BIOS/MBR stick (Rufus `target_type == TT_BIOS`), so the WinPE
+/// fixup (`SetupWinPE`) may run when the extracted image carries
+/// WinPE loader files. Not part of the `unattend.xml` flags — like
+/// `UNATTEND_WINDOWS_TO_GO`, it rides in the `flags` word and is
+/// stripped from XML generation by [`UNATTEND_FULL_MASK`].
+#[cfg(windows)]
+pub const UNATTEND_BIOS_TARGET: u32 = 0x20000;
 
 /// Flags applied in the WindowsPE setup pass.
 pub const UNATTEND_WINPE_SETUP_MASK: u32 = UNATTEND_SECUREBOOT_TPM_MINRAM | UNATTEND_SILENT_INSTALL;
@@ -126,10 +137,13 @@ pub enum UnattendArch {
 impl UnattendArch {
     /// `xml_arch_names[]`: `"amd64"`, `"arm64"`.
     pub const fn xml_name(self) -> &'static str {
-        match self {
-            UnattendArch::Amd64 => "amd64",
-            UnattendArch::Arm64 => "arm64",
-        }
+        // Rufus `xml_arch_names[]` (`CreateUnattendXml`): indexed by
+        // the 1-based arch number (`arch--` in Rufus) — [`index`] is
+        // exactly that number, so the table stays in sync with it by
+        // construction (1 → `"x86"`, 2 → `"amd64"`, 3 → `"arm"`,
+        // 4 → `"arm64"`).
+        const XML_ARCH_NAMES: [&str; 4] = ["x86", "amd64", "arm", "arm64"];
+        XML_ARCH_NAMES[(self.index() - 1) as usize]
     }
 
     /// Rufus `ARCH_*` numbering (`CreateUnattendXml` takes 1-based arch).
@@ -179,7 +193,9 @@ impl Default for UnattendOptions {
     fn default() -> Self {
         UnattendOptions {
             arch: UnattendArch::Amd64,
-            flags: 0,
+            // Rufus ships the WUE dialog with the default selection
+            // checked (`UNATTEND_DEFAULT_SELECTION_MASK`).
+            flags: UNATTEND_DEFAULT_SELECTION_MASK,
             edition_index: 1,
             username: String::new(),
             ui_language: "en-US".to_string(),
@@ -217,8 +233,10 @@ fn component_open(out: &mut String, name: &str, arch: &str) {
 }
 
 /// Rufus `CreateUnattendXml`: build the `unattend.xml` answer file for
-/// `opts`. Returns `None` when `flags == 0` (Rufus logs "No Windows User
-/// Experience options selected" and returns `NULL`).
+/// `opts`. Returns `None` when no `UNATTEND_*` flag bit is set
+/// (pseudo-flags such as `UNATTEND_WINDOWS_TO_GO` do not count —
+/// Rufus calls `CreateUnattendXml` with `flags | UNATTEND_WINDOWS_TO_GO`
+/// for Win-To-Go, and the XML sections only ever test the masked bits).
 ///
 /// Pass order and contents follow Rufus exactly:
 /// * `windowsPE` — `Microsoft-Windows-Setup` (product key stub,
@@ -234,7 +252,10 @@ fn component_open(out: &mut String, name: &str, arch: &str) {
 /// * `offlineServicing` — `Microsoft-Windows-PartitionManager`
 ///   (`SanPolicy`), `Microsoft-Windows-CodeIntegrity` (S Mode).
 pub fn create_unattend_xml(opts: &UnattendOptions) -> Option<String> {
-    let flags = opts.flags;
+    // Only the `UNATTEND_*` XML bits select sections: pseudo-flags
+    // riding in the `flags` word (`UNATTEND_WINDOWS_TO_GO`,
+    // `UNATTEND_BIOS_TARGET`) must not leak into the document.
+    let flags = opts.flags & UNATTEND_FULL_MASK;
     if flags == 0 {
         return None;
     }
@@ -746,6 +767,24 @@ pub fn parse_win_version_from_wim_xml(xml: &str, index: usize) -> WinVersion {
     v
 }
 
+/// Rufus `img_report` arch for `CreateUnattendXml` (Rufus
+/// `rufus.c`: `arch = _log2(img_report.has_efi >> 1)`): from the WIM
+/// XML `<WINDOWS><ARCH>` — the `PROCESSOR_ARCHITECTURE` value
+/// (`9` = AMD64, `12` = ARM64, `0` = x86). The port's
+/// [`UnattendArch`] only models the two 64-bit targets, so anything
+/// else falls back to AMD64.
+pub fn parse_arch_from_wim_xml(xml: &str, index: usize) -> UnattendArch {
+    let arch = nth_image_block(xml, index)
+        .and_then(|b| nested_tag_value(b, "WINDOWS", "ARCH"))
+        .and_then(|v| v.parse::<u16>().ok())
+        .unwrap_or(9);
+    if arch == 12 {
+        UnattendArch::Arm64
+    } else {
+        UnattendArch::Amd64
+    }
+}
+
 /// One WIM image edition (Rufus `GetEditions`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WimEdition {
@@ -883,6 +922,55 @@ pub fn winpe_plan(drive_letter: char, kind: WinPeKind) -> WinPePlan {
         patch_setupldr: !(kind.minint && kind.uses_minint),
         insert_setup_source_device: !kind.uses_minint,
     }
+}
+
+/// Rufus `iso.c` WinPE detection (`img_report.winpe` bits): the
+/// extracted tree (here: the target drive root — Rufus reads the
+/// files off the target after `ExtractISO`) holds the XP-era loader
+/// files `ntdetect.com` / `setupldr.bin` / `txtsetup.sif` under
+/// `i386`, `amd64` or `minint`. The masks are Rufus' (`WINPE_I386`:
+/// all three files in `i386`; `WINPE_AMD64`: `ntdetect.com` +
+/// `setupldr.bin` in `i386` and `txtsetup.sif` in `amd64` — the AMD64
+/// loader files live in `i386`, the quirk [`winpe_plan`] encodes;
+/// `WINPE_MININT`: all three files in `minint`).
+/// Returns `None` when the tree is not a WinPE image.
+/// `uses_minint` comes from `txtsetup.sif`'s `OsLoadOptions`
+/// containing `/minint` (Rufus `iso.c` WinPE 1.x scan).
+pub fn detect_winpe_kind(root: &std::path::Path) -> Option<WinPeKind> {
+    let has = |dir: &str, name: &str| root.join(dir).join(name).is_file();
+    let i386_loaders = has("i386", "ntdetect.com") && has("i386", "setupldr.bin");
+    let amd64 = i386_loaders && has("amd64", "txtsetup.sif");
+    let minint = has("minint", "ntdetect.com")
+        && has("minint", "setupldr.bin")
+        && has("minint", "txtsetup.sif");
+    let i386 = i386_loaders && has("i386", "txtsetup.sif");
+    if !amd64 && !minint && !i386 {
+        return None;
+    }
+    let mut kind = WinPeKind {
+        amd64,
+        minint,
+        uses_minint: false,
+    };
+    let (_, sif_dir) = winpe_basedir(kind);
+    kind.uses_minint = txtsetup_uses_minint(root, sif_dir);
+    Some(kind)
+}
+
+/// `OsLoadOptions` in `txtsetup.sif` contains `/minint` (Rufus
+/// `iso.c`: `img_report.uses_minint`).
+fn txtsetup_uses_minint(root: &std::path::Path, sif_dir: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(root.join(sif_dir).join("txtsetup.sif")) else {
+        return false;
+    };
+    let lower = text.to_ascii_lowercase();
+    let Some(pos) = lower.find("osloadoptions") else {
+        return false;
+    };
+    lower[pos..]
+        .lines()
+        .next()
+        .is_some_and(|line| line.contains("/minint"))
 }
 
 /// Rufus `SetupWinPE` CRC patch: in `setupldr.bin`, bytes `0x2060..0x2062`
@@ -1086,7 +1174,8 @@ mod win32_impl {
 
     use crate::dism::{
         dism_apply_image, dism_available, dism_close_session, dism_initialize, dism_mount_image,
-        dism_open_session, dism_shutdown, dism_unmount_image, DISM_UNAVAILABLE_MESSAGE,
+        dism_open_session, dism_shutdown, dism_unmount_image, DismProgress,
+        DISM_UNAVAILABLE_MESSAGE,
     };
 
     // `advapi32.dll` privilege helpers — the `windows` 0.58 imports
@@ -1162,6 +1251,23 @@ mod win32_impl {
         Ok(parse_win_version_from_wim_xml(&wim_xml(wim_path)?, index))
     }
 
+    /// Rufus `CreateUnattendXml` arch for this image: the WIM XML
+    /// `<ARCH>` of image `index` ([`parse_arch_from_wim_xml`]).
+    /// The Win-To-Go write path uses this for `UnattendOptions.arch`
+    /// (an ARM64 image gets `arm64` unattend XML, not `amd64`).
+    pub fn unattend_arch_from_wim(wim_path: &str, index: usize) -> Result<UnattendArch, WueError> {
+        Ok(parse_arch_from_wim_xml(&wim_xml(wim_path)?, index))
+    }
+
+    /// `sources\boot.wim` next to `sources\install.wim` / `.esd`
+    /// (Rufus `GetUILanguage` reads `image_path + "|sources/boot.wim"`).
+    pub fn boot_wim_path_for(wim_path: &str) -> String {
+        std::path::Path::new(wim_path)
+            .with_file_name("boot.wim")
+            .to_string_lossy()
+            .into_owned()
+    }
+
     /// Rufus `GetEditions` — editions come from the WIM's own XML
     /// (`DISPLAYNAME`, falling back to `DESCRIPTION`, then
     /// `"Unknown Windows Version"`), parsed by
@@ -1208,9 +1314,29 @@ mod win32_impl {
             notify_ok(parent, lang, "warning_title", t(lang, "wintogo_wpp_notice"));
         }
         let default = match_host_edition(&editions, host_suffix).unwrap_or(0);
+        // What the user is picking from: the version + architecture
+        // of the image and its UI language (Rufus `GetUILanguage`
+        // reads `boot.wim`; the Win-To-Go write path feeds the same
+        // language into `UnattendOptions.ui_language`).
+        let arch = unattend_arch_from_wim(wim_path, 0).unwrap_or(UnattendArch::Amd64);
+        let mut detail = String::new();
+        if version.build != 0 {
+            detail = format!("{} ({})", version.display_name(), arch.xml_name());
+        }
+        if let Ok(ui_lang) = get_ui_language(&boot_wim_path_for(wim_path)) {
+            if !detail.is_empty() {
+                detail.push_str(" — ");
+            }
+            detail.push_str(&format!("UI: {ui_lang}"));
+        }
+        let message = if detail.is_empty() {
+            t(lang, "edition_label").to_string()
+        } else {
+            format!("{} — {detail}", t(lang, "edition_label"))
+        };
         let opts = SelectionOptions {
             title: t(lang, "selection_title").to_string(),
-            message: t(lang, "edition_label").to_string(),
+            message,
             choices: editions
                 .iter()
                 .map(|e| SelectionChoice {
@@ -1236,6 +1362,24 @@ mod win32_impl {
             return -1;
         }
         editions[idx as usize].index as i32
+    }
+
+    /// Rufus `FormatThread` (ISO flow) WinPE step, standalone: when
+    /// the extracted tree on `target_root` carries WinPE loader files
+    /// ([`detect_winpe_kind`]), run [`setup_winpe`] (copy + patch
+    /// the loader) and return `true`; `false` when the image is not
+    /// WinPE (nothing to do). The ISO-mode patch calls this right
+    /// after extraction on a BIOS target;
+    /// [`apply_windows_customization`] also runs it for BIOS targets
+    /// (see `UNATTEND_BIOS_TARGET`).
+    pub fn apply_winpe_fixup(drive_letter: char, target_root: &Path) -> Result<bool, WueError> {
+        match detect_winpe_kind(target_root) {
+            Some(kind) => {
+                setup_winpe(drive_letter, target_root, kind)?;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
     }
 
     /// Rufus `SetupWinPE` — copies `ntdetect.com` / `txtsetup.sif` /
@@ -1465,9 +1609,11 @@ mod win32_impl {
                 2,
                 PCWSTR::null(),
                 1,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
+                DismProgress {
+                    progress_callback: std::ptr::null_mut(),
+                    cancel: std::ptr::null_mut(),
+                    progress_data: std::ptr::null_mut(),
+                },
             );
             if hr.is_err() {
                 let _ = dism_shutdown();
@@ -1530,6 +1676,15 @@ mod win32_impl {
                 std::fs::copy(xml, panther.join("unattend.xml")).map_err(io_err)?;
             }
             return Ok(());
+        }
+        if flags & UNATTEND_BIOS_TARGET != 0 {
+            // Rufus `FormatThread` order: on a BIOS target the WinPE
+            // fixup runs before the customizations below. The
+            // extracted ISO tree already sits on the target drive, so
+            // the fixup reads the loader files off the target root
+            // itself. (A failed fixup fails the write — Rufus sets
+            // `ErrorStatus`, which fails the format the same way.)
+            apply_winpe_fixup(drive_letter, &root)?;
         }
         let appraiser = root.join("sources").join("appraiserres.dll");
         if appraiser.exists() {
@@ -1612,7 +1767,120 @@ mod tests {
 
     #[test]
     fn unattend_empty_flags_is_none() {
-        assert_eq!(create_unattend_xml(&UnattendOptions::default()), None);
+        let opts = UnattendOptions {
+            flags: 0,
+            ..Default::default()
+        };
+        assert_eq!(create_unattend_xml(&opts), None);
+    }
+
+    #[test]
+    fn unattend_default_is_rufus_default_selection() {
+        assert_eq!(
+            UnattendOptions::default().flags,
+            UNATTEND_DEFAULT_SELECTION_MASK
+        );
+        let xml = create_unattend_xml(&UnattendOptions::default()).unwrap();
+        assert!(xml.contains("BypassTPMCheck"));
+        assert!(xml.contains("BypassNRO"));
+        assert!(xml.contains("<SanPolicy>4</SanPolicy>"));
+    }
+
+    #[test]
+    fn unattend_pseudo_flags_are_masked_out() {
+        // Pseudo-flags riding in the flags word (Win-To-Go, BIOS
+        // target) must not change the XML, and alone they select no
+        // section at all.
+        let base = UnattendOptions {
+            flags: UNATTEND_SECUREBOOT_TPM_MINRAM,
+            ..Default::default()
+        };
+        let with_pseudo = UnattendOptions {
+            flags: UNATTEND_SECUREBOOT_TPM_MINRAM | 0x10000 | 0x20000,
+            ..Default::default()
+        };
+        assert_eq!(
+            create_unattend_xml(&base),
+            create_unattend_xml(&with_pseudo)
+        );
+        let only_pseudo = UnattendOptions {
+            flags: 0x10000,
+            ..Default::default()
+        };
+        assert_eq!(create_unattend_xml(&only_pseudo), None);
+    }
+
+    #[test]
+    fn arch_from_wim_xml() {
+        let xml = "<WIM><IMAGE INDEX=\"1\"><WINDOWS><ARCH>12</ARCH></WINDOWS></IMAGE><IMAGE INDEX=\"2\"><WINDOWS><ARCH>9</ARCH></WINDOWS></IMAGE></WIM>";
+        assert_eq!(parse_arch_from_wim_xml(xml, 0), UnattendArch::Arm64);
+        assert_eq!(parse_arch_from_wim_xml(xml, 1), UnattendArch::Amd64);
+        // Missing image / missing ARCH -> AMD64 fallback.
+        assert_eq!(parse_arch_from_wim_xml(xml, 9), UnattendArch::Amd64);
+        assert_eq!(UnattendArch::Arm64.xml_name(), "arm64");
+        assert_eq!(UnattendArch::Arm64.index(), 4);
+        assert_eq!(UnattendArch::Amd64.xml_name(), "amd64");
+    }
+
+    #[test]
+    fn detect_winpe_kind_rules() {
+        let dir = std::env::temp_dir().join("kalaboot-winpe-detect-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let i386 = dir.join("i386");
+        std::fs::create_dir_all(&i386).unwrap();
+        // Empty tree -> not WinPE.
+        assert_eq!(detect_winpe_kind(&dir), None);
+        // i386 complete -> plain i386 kind, no /minint.
+        for name in ["ntdetect.com", "setupldr.bin", "txtsetup.sif"] {
+            std::fs::write(i386.join(name), b"x").unwrap();
+        }
+        assert_eq!(
+            detect_winpe_kind(&dir),
+            Some(WinPeKind {
+                amd64: false,
+                minint: false,
+                uses_minint: false,
+            })
+        );
+        // amd64 txtsetup.sif present too -> AMD64 kind (loaders stay
+        // in i386, per the Rufus quirk).
+        let amd64 = dir.join("amd64");
+        std::fs::create_dir_all(&amd64).unwrap();
+        std::fs::write(amd64.join("txtsetup.sif"), b"OsLoadOptions = \"\"").unwrap();
+        assert_eq!(
+            detect_winpe_kind(&dir),
+            Some(WinPeKind {
+                amd64: true,
+                minint: false,
+                uses_minint: false,
+            })
+        );
+        // /minint in OsLoadOptions -> uses_minint.
+        std::fs::write(
+            amd64.join("txtsetup.sif"),
+            b"[SetupData]\nOsLoadOptions = \"/noguiboot /minint\"\n",
+        )
+        .unwrap();
+        assert!(detect_winpe_kind(&dir).unwrap().uses_minint);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // minint-only tree.
+        let dir2 = std::env::temp_dir().join("kalaboot-winpe-detect-test2");
+        let _ = std::fs::remove_dir_all(&dir2);
+        let minint = dir2.join("minint");
+        std::fs::create_dir_all(&minint).unwrap();
+        for name in ["ntdetect.com", "setupldr.bin", "txtsetup.sif"] {
+            std::fs::write(minint.join(name), b"x").unwrap();
+        }
+        assert_eq!(
+            detect_winpe_kind(&dir2),
+            Some(WinPeKind {
+                amd64: false,
+                minint: true,
+                uses_minint: false,
+            })
+        );
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 
     #[test]

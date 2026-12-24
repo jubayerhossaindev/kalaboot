@@ -35,7 +35,6 @@ pub enum Status {
     /// Wired in `app.rs` (FR-19): after a DD write the worker thread
     /// runs `verify_after_write` and the status goes
     /// Writing → VerifyingAfterWrite → Done / Error.
-    #[allow(dead_code)]
     VerifyingAfterWrite,
     /// Finished successfully.
     Done,
@@ -311,8 +310,10 @@ pub fn format_eta(total_secs: u64) -> String {
 /// `F:\sources\install.wim (4.4 GB) • 86.0% • 42 MB/s • 00:00:46 remaining`
 /// or `1 device found • 00:00:00` when idle.
 ///
-/// English form; [`status_line_lang`] is the localized form. Both stay
-/// so existing callers (and their tests) keep working.
+/// English form, and the single English implementation:
+/// [`status_line_lang`] delegates the English case back here, so the
+/// English strings live in exactly one place. Both stay so existing
+/// callers (and their tests) keep working.
 pub fn status_line(
     current_file: &str,
     current_file_size: u64,
@@ -322,16 +323,25 @@ pub fn status_line(
     device_count: usize,
     elapsed_secs: u64,
 ) -> String {
-    status_line_lang(StatusLineInput {
-        lang: crate::i18n::Lang::En,
-        current_file,
-        current_file_size,
-        percent,
-        bytes_per_sec,
-        eta_secs,
-        device_count,
-        elapsed_secs,
-    })
+    if current_file.is_empty() {
+        format!(
+            "{device_count} device(s) found • {}",
+            format_eta(elapsed_secs)
+        )
+    } else {
+        let eta = match eta_secs {
+            Some(s) => format!("{} remaining", format_eta(s)),
+            None => "calculating…".to_string(),
+        };
+        format!(
+            "{} ({}) • {:.1}% • {} • {}",
+            current_file,
+            format_size_gb(current_file_size),
+            percent,
+            format_speed(bytes_per_sec),
+            eta
+        )
+    }
 }
 
 /// Inputs for [`status_line_lang`], grouped into one value so the
@@ -373,6 +383,22 @@ pub fn status_line_lang(input: StatusLineInput<'_>) -> String {
         device_count,
         elapsed_secs,
     } = input;
+    // English is the canonical form in [`status_line`]: the localized
+    // strings below are only for other languages, so the English
+    // status line has exactly one implementation. `app.rs` calls this
+    // function for every status-line update, which is what keeps
+    // [`status_line`] live in the GUI flow.
+    if lang == crate::i18n::Lang::En {
+        return status_line(
+            current_file,
+            current_file_size,
+            percent,
+            bytes_per_sec,
+            eta_secs,
+            device_count,
+            elapsed_secs,
+        );
+    }
     if current_file.is_empty() {
         let found = t1(lang, "status_devices_found", &device_count.to_string());
         format!("{found} • {}", format_eta(elapsed_secs))

@@ -16653,16 +16653,289 @@ pub fn locfile_strings(text: &str, code: &str) -> Result<Vec<(String, String)>, 
     Ok(out)
 }
 
+/// Bare Rufus key behind a core-loader key: control keys come back
+/// group-qualified (`"IDD_DIALOG:IDS_DEVICE_TXT"`) from the core
+/// loader, message keys bare (`"MSG_085"`). Rufus keys never contain
+/// `':'`, so the suffix after the last `':'` is the bare key.
+fn bare_loc_key(key: &str) -> &str {
+    key.rsplit(':').next().unwrap_or(key)
+}
+
 /// Look up one key in a runtime-loaded `.loc` file, with the
 /// embedded table as fallback — Rufus `get_loc_data_file` followed
-/// by the default message table.
+/// by the default message table. Group-qualified control keys
+/// (`"IDD_DIALOG:IDS_DEVICE_TXT"`) match their bare key, so a
+/// `.loc` override for a dialog control actually wins over the
+/// embedded table.
 pub fn lookup_with_locfile(text: &str, code: &str, key: &str) -> Option<String> {
     if let Ok(strings) = locfile_strings(text, code) {
-        if let Some((_, v)) = strings.iter().find(|(k, _)| k == key) {
+        if let Some((_, v)) = strings.iter().find(|(k, _)| bare_loc_key(k) == key) {
             return Some(v.clone());
         }
     }
     lookup(code, key).map(str::to_string)
+}
+
+// ---------------------------------------------------------------------------
+// GUI locale session — the live wiring between the Win32 GUI
+// (`app.rs` / `dialogs.rs`) and this module's tables + parser.
+// ---------------------------------------------------------------------------
+
+/// The GUI's live locale, owned by `App` (`app.rs`) for the whole
+/// run. Built once at startup from the system LCID (Rufus
+/// `get_locale_from_lcid`) and rebuilt whenever the user picks
+/// another language in Settings (Rufus `get_locale_from_name`).
+///
+/// String resolution goes through the Rufus table with the en-US
+/// fallback and the Bengali overlay:
+///
+/// * KalaBoot UI keys (`"device"`, `"start"`, …) — `text` resolves
+///   them via `i18n::t_code` on Windows (Rufus table first,
+///   KalaBoot's `en` table as fallback; Bengali always uses
+///   KalaBoot's `bn` table).
+/// * Raw Rufus keys (`"IDS_DEVICE_TXT"`, `"MSG_085"`, …) —
+///   `rufus_text` resolves them via `lookup_or_key`, with a
+///   runtime-loaded `.loc` file taking precedence when one was
+///   loaded with `load_loc_file` (Rufus `get_loc_data_file`).
+/// * Log / status lines — `log` / `log_fmt` (Rufus `lmprintf`).
+#[derive(Debug)]
+pub struct LocaleSession {
+    /// BCP 47 code actually in effect, e.g. `"fr-FR"`, `"bn"`, `"en-US"`.
+    code: String,
+    /// Resolved Rufus locale (`None` for KalaBoot-only `"bn"`).
+    info: Option<&'static LocaleInfo>,
+    /// Raw text of a runtime-loaded `.loc` file, if one was found
+    /// next to the exe (Rufus `get_loc_data_file`).
+    loc_text: Option<String>,
+    /// The runtime `.loc` file declared this locale right-to-left
+    /// (`a "r"` attribute), on top of the embedded table's flag.
+    loc_rtl: bool,
+}
+
+impl LocaleSession {
+    /// Build a session for a BCP 47 code (`"fr"`, `"fr-FR"`,
+    /// `"fr_FR"`, `"bn"`). Unknown codes fall back to `"en-US"`,
+    /// the Rufus default message table.
+    pub fn from_code(code: &str) -> Self {
+        let norm = code.trim().replace('_', "-");
+        if norm.eq_ignore_ascii_case("bn") || norm.to_ascii_lowercase().starts_with("bn-") {
+            return LocaleSession {
+                code: "bn".to_string(),
+                info: None,
+                loc_text: None,
+                loc_rtl: false,
+            };
+        }
+        match locale_from_code(&norm) {
+            Some(l) => LocaleSession {
+                code: l.code.to_string(),
+                info: Some(l),
+                loc_text: None,
+                loc_rtl: false,
+            },
+            None => LocaleSession {
+                code: "en-US".to_string(),
+                info: locale_from_code("en-US"),
+                loc_text: None,
+                loc_rtl: false,
+            },
+        }
+    }
+
+    /// Build a session from the Windows user LCID (Rufus
+    /// `get_locale_from_lcid`, fed by `GetUserDefaultLCID` in
+    /// `app.rs`). Unknown LCIDs fall back to `"en-US"`. Bengali
+    /// LCIDs (Bangladesh `0x0445`, India `0x0845`) are KalaBoot-only
+    /// — Rufus ships no `bn` locale — so they map to the `"bn"`
+    /// overlay instead of English.
+    pub fn from_system_lcid(lcid: u32) -> Self {
+        if lcid == 0x0445 || lcid == 0x0845 {
+            return LocaleSession::from_code("bn");
+        }
+        match locale_from_lcid(lcid) {
+            Some(l) => LocaleSession::from_code(l.code),
+            None => LocaleSession::from_code("en-US"),
+        }
+    }
+
+    /// BCP 47 code in effect.
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    /// Display name as written in `rufus.loc`
+    /// (`"French (Français)"`); `"বাংলা (Bengali)"` for `"bn"`.
+    pub fn display_name(&self) -> &str {
+        self.info.map(|l| l.name).unwrap_or("বাংলা (Bengali)")
+    }
+
+    /// Is the current UI locale right-to-left? Rufus
+    /// `LOC_RIGHT_TO_LEFT` / `a "r"` — the embedded table's flag,
+    /// plus the runtime `.loc` file's attribute when one was loaded.
+    /// `app.rs` mirrors the main dialog (`WS_EX_LAYOUTRTL`) from
+    /// this; `dialogs.rs` passes the same answer as `rtl_mode` to
+    /// the language menu builder.
+    pub fn is_rtl(&self) -> bool {
+        is_right_to_left(&self.code) || self.loc_rtl
+    }
+
+    /// Resolve a KalaBoot UI key (`"device"`, `"start"`, …) for the
+    /// session locale. On Windows this goes through
+    /// `i18n::t_code` — the Rufus table for the 38 locales, the
+    /// Bengali overlay for `"bn"`, KalaBoot's `en` table as
+    /// fallback; on other targets it is `lookup_or_key` directly
+    /// (no Win32 `t_code` there).
+    pub fn text(&self, key: &str) -> String {
+        #[cfg(windows)]
+        {
+            crate::i18n::t_code(&self.code, key)
+        }
+        #[cfg(not(windows))]
+        {
+            lookup_or_key(&self.code, key)
+        }
+    }
+
+    /// Resolve a raw Rufus key (`"IDS_DEVICE_TXT"`, `"MSG_085"`, …)
+    /// for the session locale: a runtime-loaded `.loc` file wins,
+    /// then the embedded table, then en-US, then the key itself
+    /// (never an empty string).
+    pub fn rufus_text(&self, key: &str) -> String {
+        if let Some(text) = &self.loc_text {
+            if let Some(v) = lookup_with_locfile(text, &self.code, key) {
+                return v;
+            }
+        }
+        lookup_or_key(&self.code, key)
+    }
+
+    /// Look up a log / status message (`"MSG_###"`) for the session
+    /// locale, with the en-US fallback (Rufus `lmprintf` table).
+    pub fn log(&self, key: &str) -> String {
+        log_message(&self.code, key)
+    }
+
+    /// Format a localized log / status message, substituting `%s` /
+    /// `%d` placeholders left-to-right (Rufus `lmprintf`).
+    pub fn log_fmt(&self, key: &str, args: &[&str]) -> String {
+        format_log_message(&self.code, key, args)
+    }
+
+    /// How many strings the embedded table holds for the session
+    /// locale — the coverage denominator for a `.loc` overlay.
+    pub fn embedded_string_count(&self) -> usize {
+        locale_strings(&self.code).len()
+    }
+
+    /// Load a runtime `.loc` file over the embedded table (Rufus
+    /// `get_loc_data_file` / `dispatch_loc_cmd`): the file is parsed
+    /// with `parse_loc`, must carry the session locale, and its
+    /// strings are layered on top via the core `.loc` loader
+    /// (`locfile_strings`). The `a "r"` attribute in the file
+    /// marks the locale right-to-left. Returns what was loaded, for
+    /// the startup log line.
+    pub fn load_loc_file(&mut self, text: &str) -> Result<LocLoadReport, LocParseError> {
+        let parsed = parse_loc(text)?;
+        if !parsed
+            .locales
+            .iter()
+            .any(|(c, _)| c.eq_ignore_ascii_case(&self.code))
+        {
+            return Err(LocParseError {
+                // Line 0: the error is about the file as a whole,
+                // not one line.
+                line: 0,
+                message: format!("locale {} not found in .loc file", self.code),
+            });
+        }
+        let rtl = parsed
+            .commands
+            .iter()
+            .any(|c| matches!(c, LocCommand::Attributes(a) if a.contains('r')));
+        let strings = locfile_strings(text, &self.code).map_err(|e| LocParseError {
+            line: 0,
+            message: e,
+        })?;
+        let embedded = locale_strings(&self.code);
+        let overridden = strings
+            .iter()
+            .filter(|(k, _)| embedded.iter().any(|(ek, _)| *ek == bare_loc_key(k)))
+            .count();
+        let report = LocLoadReport {
+            strings: strings.len(),
+            overridden_embedded: overridden,
+            locales_in_file: parsed.locales.len(),
+            rtl,
+        };
+        self.loc_rtl = rtl;
+        self.loc_text = Some(text.to_string());
+        Ok(report)
+    }
+
+    /// Language-menu entries for `dialogs.rs` (Rufus
+    /// `ShowLanguageMenu`): `(code, display name, is_right_to_left)`
+    /// for all 38 Rufus locales, in menu order. Built with
+    /// `is_right_to_left`, not the raw table flag, so a future
+    /// `.loc` override flows through the same path.
+    pub fn language_menu_entries() -> Vec<(&'static str, &'static str, bool)> {
+        LOCALES
+            .iter()
+            .map(|l| (l.code, l.name, is_right_to_left(l.code)))
+            .collect()
+    }
+}
+
+/// What `LocaleSession::load_loc_file` loaded, for the startup log line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocLoadReport {
+    /// Strings the `.loc` file contributes for the session locale.
+    pub strings: usize,
+    /// Of those, how many override an embedded-table string.
+    pub overridden_embedded: usize,
+    /// Locale sections found in the file.
+    pub locales_in_file: usize,
+    /// The file declared this locale right-to-left (`a "r"`).
+    pub rtl: bool,
+}
+
+impl std::fmt::Display for LocLoadReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} string(s), {} override embedded, {} locale(s), {}",
+            self.strings,
+            self.overridden_embedded,
+            self.locales_in_file,
+            if self.rtl { "RTL" } else { "LTR" }
+        )
+    }
+}
+
+/// Find a runtime `.loc` file the way Rufus `get_loc_data_file`
+/// does: `rufus.loc`, then `embedded.loc`, first next to the exe,
+/// then in the current directory. Returns the path and its text, or
+/// `None` when no file exists (the embedded table is then used
+/// as-is). A file that cannot be read as UTF-8 is skipped, not
+/// fatal — the GUI must still start.
+pub fn find_loc_file_text() -> Option<(std::path::PathBuf, String)> {
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            dirs.push(dir.to_path_buf());
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        dirs.push(cwd);
+    }
+    for dir in dirs {
+        for name in ["rufus.loc", "embedded.loc"] {
+            let path = dir.join(name);
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                return Some((path, text));
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -16826,5 +17099,119 @@ mod tests {
             Some("Périphérique")
         );
         assert!(locfile_strings(text, "de-DE").is_err());
+    }
+
+    #[test]
+    fn locale_session_from_code() {
+        let s = LocaleSession::from_code("fr-FR");
+        assert_eq!(s.code(), "fr-FR");
+        assert_eq!(s.display_name(), "French (Français)");
+        assert!(!s.is_rtl());
+        assert_eq!(s.rufus_text("IDC_START"), "Démarrer");
+        assert_eq!(s.rufus_text("IDS_DEVICE_TXT"), "Périphérique");
+        // Language-only + underscore forms normalize.
+        assert_eq!(LocaleSession::from_code("fr").code(), "fr-FR");
+        assert_eq!(LocaleSession::from_code("fr_FR").code(), "fr-FR");
+        // Unknown codes fall back to en-US.
+        assert_eq!(LocaleSession::from_code("xx-YY").code(), "en-US");
+        assert_eq!(LocaleSession::from_code("").code(), "en-US");
+        // Bengali is KalaBoot-only: overlay + en-US fallback.
+        let bn = LocaleSession::from_code("bn");
+        assert_eq!(bn.code(), "bn");
+        assert_eq!(bn.display_name(), "বাংলা (Bengali)");
+        assert_eq!(bn.rufus_text("IDC_START"), "শুরু");
+        assert!(bn.rufus_text("MSG_003").contains("DESTROYED"));
+        assert!(!bn.is_rtl());
+    }
+
+    #[test]
+    fn locale_session_from_system_lcid() {
+        assert_eq!(LocaleSession::from_system_lcid(0x0409).code(), "en-US");
+        assert_eq!(LocaleSession::from_system_lcid(0x040C).code(), "fr-FR");
+        assert_eq!(LocaleSession::from_system_lcid(0x0411).code(), "ja-JP");
+        // Bengali LCIDs map to the bn overlay, not en-US.
+        assert_eq!(LocaleSession::from_system_lcid(0x0445).code(), "bn");
+        assert_eq!(LocaleSession::from_system_lcid(0x0845).code(), "bn");
+        assert_eq!(LocaleSession::from_system_lcid(0x9999).code(), "en-US");
+    }
+
+    #[test]
+    fn locale_session_rtl() {
+        assert!(LocaleSession::from_code("ar-SA").is_rtl());
+        assert!(LocaleSession::from_code("he-IL").is_rtl());
+        assert!(LocaleSession::from_code("fa-IR").is_rtl());
+        assert!(!LocaleSession::from_code("en-US").is_rtl());
+        assert!(!LocaleSession::from_code("bn").is_rtl());
+    }
+
+    #[test]
+    fn locale_session_text_and_log() {
+        // Linux: `text` is `lookup_or_key` on Rufus keys.
+        let s = LocaleSession::from_code("en-US");
+        assert_eq!(s.text("IDS_DEVICE_TXT"), "Device");
+        assert_eq!(s.text("IDC_START"), "Start");
+        assert_eq!(s.embedded_string_count(), 430);
+        assert_eq!(
+            LocaleSession::from_code("fr-FR").embedded_string_count(),
+            locale_strings("fr-FR").len()
+        );
+        assert_eq!(s.log("MSG_085"), "Downloading %s");
+        assert_eq!(
+            s.log_fmt("MSG_085", &["debian.iso"]),
+            "Downloading debian.iso"
+        );
+        assert_eq!(s.log("MSG_273"), "Change the application language");
+        // French log line keeps its translation and its argument.
+        let fr = LocaleSession::from_code("fr-FR");
+        let line = fr.log_fmt("MSG_085", &["debian.iso"]);
+        assert!(line.contains("debian.iso"));
+        assert_ne!(line, "Downloading debian.iso");
+    }
+
+    #[test]
+    fn locale_session_load_loc_file() {
+        let text = "l \"fr-FR\" \"French (Français)\" 0x040C\r\nv 4.14\r\ng IDD_DIALOG\r\nt IDS_DEVICE_TXT \"Périphérique (loc)\"\r\nt MSG_085 \"Téléchargement de %s\"\r\na \"r\"\r\n";
+        let mut s = LocaleSession::from_code("fr-FR");
+        let report = s.load_loc_file(text).unwrap();
+        assert_eq!(report.locales_in_file, 1);
+        // 3 strings: the 2 `t` lines, plus MSG_000 ("%s") which the
+        // core loader always adds to the message table.
+        assert_eq!(report.strings, 3);
+        assert_eq!(report.overridden_embedded, 2);
+        assert!(report.rtl);
+        assert!(s.is_rtl());
+        assert_eq!(s.rufus_text("IDS_DEVICE_TXT"), "Périphérique (loc)");
+        assert_eq!(s.log_fmt("MSG_085", &["x.iso"]), "Téléchargement de x.iso");
+        assert!(format!("{report}").contains("3 string(s)"));
+        // Key missing from the runtime file falls back to the table.
+        assert_eq!(s.rufus_text("IDC_START"), "Démarrer");
+        // Locale missing from the file -> error, session unchanged.
+        let mut s2 = LocaleSession::from_code("de-DE");
+        assert!(s2.load_loc_file(text).is_err());
+        assert_eq!(s2.rufus_text("IDS_DEVICE_TXT"), "Laufwerk");
+        // Malformed file -> parse error with a line number.
+        let mut s3 = LocaleSession::from_code("fr-FR");
+        let err = s3
+            .load_loc_file("l \"fr-FR\" \"French\"\nq nonsense\n")
+            .unwrap_err();
+        assert_eq!(err.line, 2);
+    }
+
+    #[test]
+    fn language_menu_entries_cover_all_locales() {
+        let entries = LocaleSession::language_menu_entries();
+        assert_eq!(entries.len(), 38);
+        let ar = entries.iter().find(|(c, _, _)| *c == "ar-SA").unwrap();
+        assert!(ar.2);
+        assert_eq!(ar.1, "Arabic (العربية)");
+        let en = entries.iter().find(|(c, _, _)| *c == "en-US").unwrap();
+        assert!(!en.2);
+        assert_eq!(en.1, "English (English)");
+    }
+
+    #[test]
+    fn find_loc_file_text_smoke() {
+        // Must not panic when no rufus.loc / embedded.loc is around.
+        let _ = find_loc_file_text();
     }
 }

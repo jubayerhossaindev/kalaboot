@@ -22,7 +22,12 @@
 //! * the single [`apply_dark_mode`] call the app uses, delegating to
 //!   `darkmode_ext::apply_dark_mode` on Windows (which runs the full
 //!   Rufus sequence: `InitDarkMode` + accent colour + title bar +
-//!   per-control dark theme / subclassing).
+//!   per-control dark theme / subclassing). The granular wrappers
+//!   below (`set_dark_title_bar`, `init_dark_mode`,
+//!   `init_accent_color`) are the same sequence's individual steps
+//!   and are called from `darkmode_ext::apply_dark_mode` /
+//!   `init_and_set_dark_mode_for_main_dlg`, so they stay live
+//!   instead of duplicating the implementation here.
 
 /// `uxtheme.dll` ordinal 133: `AllowDarkModeForWindow(HWND, BOOL)`.
 pub const UXTHEME_ORDINAL_ALLOW_DARK_MODE_FOR_WINDOW: u16 = 133;
@@ -52,12 +57,18 @@ pub const WCA_USEDARKMODECOLORS_VALUE: u32 = 26;
 
 /// `PreferredAppMode` value Rufus passes to `SetPreferredAppMode`
 /// (ordinal 135): `ForceDark` for dark, `ForceLight` for light.
+/// Implemented as a lookup over the four enum values in order
+/// (`Default`, `AllowDark`, `ForceDark`, `ForceLight` — Rufus
+/// `darkmode.h`), so every value of the enum is accounted for here;
+/// the dark/light choice only ever selects the two forced variants.
 pub fn preferred_app_mode(dark: bool) -> u32 {
-    if dark {
-        PREFERRED_APP_MODE_FORCE_DARK
-    } else {
-        PREFERRED_APP_MODE_FORCE_LIGHT
-    }
+    const PREFERRED_APP_MODES: [u32; 4] = [
+        PREFERRED_APP_MODE_DEFAULT,
+        PREFERRED_APP_MODE_ALLOW_DARK,
+        PREFERRED_APP_MODE_FORCE_DARK,
+        PREFERRED_APP_MODE_FORCE_LIGHT,
+    ];
+    PREFERRED_APP_MODES[if dark { 2 } else { 3 }]
 }
 
 /// Windows-only DWM entry points (delegates to `darkmode_ext`).

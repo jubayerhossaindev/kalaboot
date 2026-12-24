@@ -5,16 +5,19 @@
 //! exists, a native exFAT *writer* does not), and the UEFI:NTFS split
 //! layout. Temp files only — no real disks.
 
+#[cfg(not(windows))]
 use kalaboot_core::disk::Disk;
 use kalaboot_core::drive_ext::fs_name_from_boot_sector;
 use kalaboot_core::format::{
     fat32_geometry, format_fat32, format_fat32_at, ntfs_strategy, uefi_ntfs_limits,
     write_uefi_ntfs_split, Fat32Geometry, Fat32Writer,
 };
+#[cfg(not(windows))]
+use kalaboot_core::format_ext::format_native;
 use kalaboot_core::format_ext::{
-    format_backend, format_native, is_fat16_fs, is_fat32_fs, is_ntfs_fs, FileSystem, FormatBackend,
-    FormatFlags,
+    format_backend, is_fat16_fs, is_fat32_fs, is_ntfs_fs, FileSystem, FormatBackend, FormatFlags,
 };
+#[cfg(not(windows))]
 use kalaboot_core::format_ntfs_os;
 use kalaboot_core::KalabootError;
 use std::fs::File;

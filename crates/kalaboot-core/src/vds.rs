@@ -268,9 +268,9 @@ pub mod win {
 
     /// Initialise COM the way Rufus does before every VDS call
     /// (`CoInitializeEx(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)`
-    /// + `CoInitializeSecurity(RPC_C_AUTHN_LEVEL_CONNECT,
-    /// RPC_C_IMP_LEVEL_IMPERSONATE)`). Errors are ignored, like Rufus'
-    /// `IGNORE_RETVAL`.
+    ///   + `CoInitializeSecurity(RPC_C_AUTHN_LEVEL_CONNECT,
+    ///     RPC_C_IMP_LEVEL_IMPERSONATE)`). Errors are ignored, like Rufus'
+    ///     `IGNORE_RETVAL`.
     pub fn com_init() {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -328,15 +328,14 @@ pub mod win {
     /// `CleanupObsoleteMountPoints`, `Refresh`, `Reenumerate`.
     pub fn refresh_layout() -> Result<()> {
         let service = load_vds_service()?;
-        let r = (|| {
+        (|| {
             unsafe { service.CleanupObsoleteMountPoints() }
                 .map_err(|e| hr_err("Could not clean up VDS mountpoints", e))?;
             unsafe { service.Refresh() }.map_err(|e| hr_err("Could not refresh VDS layout", e))?;
             unsafe { service.Reenumerate() }
                 .map_err(|e| hr_err("Could not refresh VDS layout", e))?;
             Ok(())
-        })();
-        r
+        })()
     }
 
     /// Force a VDS rescan (Rufus `VdsRescan`): `Refresh` and/or

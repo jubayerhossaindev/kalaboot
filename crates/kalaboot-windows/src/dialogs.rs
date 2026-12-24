@@ -43,7 +43,8 @@ use windows::Win32::UI::WindowsAndMessaging::{ES_AUTOHSCROLL, ES_LEFT, ES_READON
 
 use crate::darkmode_ext::{set_dark_mode_for_child, set_dark_mode_for_dlg};
 use crate::dialogs_ext::{
-    about_info, SelectionOptions, SelectionResult, UpdatePolicy, KALABOOT_URL,
+    about_info, selection_bitmask, SelectionOptions, SelectionResult, TooltipSpec, UpdatePolicy,
+    KALABOOT_URL,
 };
 use crate::i18n::{t, Lang};
 use crate::locales::LOCALES;
@@ -137,6 +138,10 @@ struct DialogData {
     include_betas: bool,
     /// "Check now" was pressed in the update-policy dialog.
     check_now: bool,
+    /// Tooltip window attached to one control of this dialog
+    /// (`attach_tooltip`; `HWND::default()` = none). Popped on
+    /// `WM_DESTROY` so no tooltip outlives its dialog.
+    tip_hwnd: HWND,
 }
 
 impl DialogData {
@@ -262,14 +267,13 @@ unsafe fn dialog_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                     let combo = child_by_id(hwnd, ID_SETTINGS_LANG);
                     let mut r = windows::Win32::Foundation::RECT::default();
                     let _ = GetWindowRect(combo, &mut r);
-                    let locales: Vec<(&str, &str, bool)> = LOCALES
-                        .iter()
-                        .map(|l| (l.code, l.name, l.right_to_left))
-                        .collect();
+                    // Entries + RTL mode from locales.rs (Rufus
+                    // `ShowLanguageMenu` / `right_to_left_mode`).
+                    let locales = crate::locales::LocaleSession::language_menu_entries();
                     let entries = build_language_menu_entries(
                         &locales,
                         &data.language,
-                        false,
+                        crate::locales::is_right_to_left(&data.language),
                         LANGUAGE_MENU_BASE,
                     );
                     let rect = crate::uia::Rect {
@@ -312,7 +316,14 @@ unsafe fn dialog_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             let _ = DestroyWindow(hwnd);
             LRESULT(0)
         }
-        WM_DESTROY => LRESULT(0),
+        WM_DESTROY => {
+            // Pop any tooltip attached to this dialog (Rufus
+            // `PopTooltip`) so it never outlives its dialog.
+            if !data.tip_hwnd.is_invalid() {
+                crate::dialogs_ext::pop_tooltip(data.tip_hwnd);
+            }
+            LRESULT(0)
+        }
         WM_PAINT => DefWindowProcW(hwnd, msg, wparam, lparam),
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
@@ -320,6 +331,28 @@ unsafe fn dialog_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
 
 fn child_by_id(parent: HWND, id: u32) -> HWND {
     unsafe { GetDlgItem(parent, id as i32).unwrap_or_default() }
+}
+
+/// Attach a Rufus-style tooltip (`CreateTooltipEx`, default
+/// auto-pop delay) to one control of this dialog and remember it on
+/// the dialog data so `WM_DESTROY` can pop it. Best-effort: a failed
+/// tooltip never blocks the dialog (Rufus ignores `CreateTooltip`
+/// failures the same way). One tooltip per dialog in current use —
+/// attaching a second one replaces the remembered handle.
+fn attach_tooltip(dlg: HWND, data: &mut DialogData, control_id: u32, message: &str) {
+    let control = child_by_id(dlg, control_id);
+    if control.is_invalid() {
+        return;
+    }
+    // Dialogs are fixed-size; scale 1.0 gives the Rufus
+    // `150 * fScale` max tip width at 100% DPI.
+    let spec = TooltipSpec {
+        message: message.to_string(),
+        duration_ms: -1,
+    };
+    if let Ok(tip) = crate::dialogs_ext::create_tooltip(dlg, control, &spec, 1.0) {
+        data.tip_hwnd = tip;
+    }
 }
 
 /// Read checkbox / combo values back into `data` when OK is pressed.
@@ -362,11 +395,16 @@ fn collect_dialog_result(hwnd: HWND, data: &mut DialogData) {
                 cancelled: false,
             };
             if let Some(opts) = &data.selection_opts {
+                // Bitmask of the checked choices (Rufus
+                // `SelectionDialog` returns a bitmask, bit `i` =
+                // choice `i`).
+                let mut selected = Vec::new();
                 for i in 0..opts.choices.len().min(MAX_SELECTION_CHOICES) {
                     if checkbox_checked(child_by_id(hwnd, ID_SEL_BASE + i as u32)) {
-                        result.mask |= 1 << i;
+                        selected.push(i);
                     }
                 }
+                result.mask = selection_bitmask(&selected);
                 if opts.show_username {
                     result.username = get_text(child_by_id(hwnd, ID_SEL_USERNAME));
                 }
@@ -554,6 +592,7 @@ fn new_dialog_data(kind: DialogKind, theme: Theme, parent: HWND, lang: Lang) -> 
             update_policy: UpdatePolicy::Daily,
             include_betas: false,
             check_now: false,
+            tip_hwnd: HWND::default(),
             bg_brush: CreateSolidBrush(COLORREF(colorref(theme.bg))),
             field_brush: CreateSolidBrush(COLORREF(colorref(theme.field))),
             header_brush: CreateSolidBrush(COLORREF(colorref(if kind == DialogKind::Warning {
@@ -1103,6 +1142,10 @@ pub fn show_about(parent: HWND, theme: Theme, lang: Lang) {
         ID_ABOUT_URL,
         d.font,
     );
+    // Hovering the link shows its destination (the label already is
+    // the URL, but the tooltip also covers the underlined/visited
+    // states where the text may be truncated).
+    attach_tooltip(dlg, &mut *d, ID_ABOUT_URL, info.url);
     ctl(
         "BUTTON",
         t(d.lang(), "about_license"),
@@ -1155,6 +1198,13 @@ pub fn show_license(parent: HWND, theme: Theme, lang: Lang) {
         dlg,
         ID_LICENSE_URL,
         d.font,
+    );
+    // Hovering the link shows its destination.
+    attach_tooltip(
+        dlg,
+        &mut *d,
+        ID_LICENSE_URL,
+        "https://www.gnu.org/licenses/gpl-3.0.html",
     );
     ok_cancel(dlg, d, 356, t(d.lang(), "close"));
     let _ = run_modal(parent, dlg);
@@ -1266,6 +1316,10 @@ pub fn show_selection(
             ID_SEL_USERNAME,
             d.font,
         );
+        // Hovering the username edit explains what it is for (the
+        // local Windows account the installer will create).
+        let username_tip = t(d.lang(), "wue_local");
+        attach_tooltip(dlg, &mut *d, ID_SEL_USERNAME, username_tip);
         y += 56;
     }
     if opts.show_editions {

@@ -160,9 +160,7 @@ unsafe fn load_dism() -> Option<DismApi> {
 #[cfg(windows)]
 unsafe fn get_proc<T>(h: HMODULE, name: &[u8]) -> Option<T> {
     let f: FARPROC = GetProcAddress(h, PCSTR(name.as_ptr()));
-    if f.is_none() {
-        return None;
-    }
+    f?;
     // FARPROC (Option<fn>) and every concrete fn-pointer type are one
     // machine word; GetProcAddress returned non-null, so this is exact.
     Some(std::mem::transmute_copy::<FARPROC, T>(&f))
@@ -234,6 +232,16 @@ pub unsafe fn dism_apply_image(
     }
 }
 
+/// The three progress/cancel pointers a DISM call takes, grouped so the
+/// `dism_mount_image` wrapper stays under clippy's argument limit.
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+pub struct DismProgress {
+    pub progress_callback: *mut c_void,
+    pub cancel: *mut c_void,
+    pub progress_data: *mut c_void,
+}
+
 /// Drop-in replacement for `DismMountImage`.
 #[cfg(windows)]
 pub unsafe fn dism_mount_image(
@@ -242,9 +250,7 @@ pub unsafe fn dism_mount_image(
     image_index: u32,
     image_name: PCWSTR,
     flags: u32,
-    progress_callback: *mut c_void,
-    cancel: *mut c_void,
-    progress_data: *mut c_void,
+    progress: DismProgress,
 ) -> HRESULT {
     match dism_api() {
         Some(api) => (api.mount_image)(
@@ -253,9 +259,9 @@ pub unsafe fn dism_mount_image(
             image_index,
             image_name,
             flags,
-            progress_callback,
-            cancel,
-            progress_data,
+            progress.progress_callback,
+            progress.cancel,
+            progress.progress_data,
         ),
         None => HRESULT_DISM_UNAVAILABLE,
     }
