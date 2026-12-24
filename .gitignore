@@ -1,0 +1,5 @@
+target/
+fuzz/target/
+.agents/
+*.exe
+.mingw-libs/

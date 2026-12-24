@@ -1,0 +1,26 @@
+KalaBoot — NOTICE
+================
+
+KalaBoot is a port of Rufus (Copyright Pete Batard, GPLv3).
+
+KalaBoot is a 1:1 port of Rufus — the bootable-USB creator
+by Pete Batard (https://github.com/pbatard/rufus) — from C to Rust,
+by user decision 2026-12-24. Each Rufus module is ported 1:1 to Rust
+(see docs/rufus-to-rust-port-plan.md for the file-by-file mapping and
+docs/phase-10-prd-draft.md §0 for the behaviour-to-requirement mapping).
+KalaBoot's own branding (crow logo, KalaBoot name, black theme) is
+original; Rufus icons/assets are not copied.
+
+Because KalaBoot is a port of a GPLv3 program, KalaBoot itself is
+released under the GNU General Public License version 3 (GPLv3).
+See LICENSE for the full licence text.
+
+Rufus is Copyright (C) Pete Batard and contributors, licensed GPLv3.
+KalaBoot is Copyright (C) KalaBoot Contributors, licensed GPLv3.
+
+MBR boot code (`crates/kalaboot-core/src/mbr.rs`) is a port of ms-sys
+(https://github.com/pali/ms-sys, by Henrik Carlqvist and contributors,
+GPLv2 or later) as bundled with Rufus (`src/ms-sys/`), including the
+`mbr_*.h` boot-code templates — the Rufus MBR template itself is
+Copyright (C) 2012-2014 Pete Batard. The ms-sys code is ported 1:1 to
+Rust; KalaBoot as a whole remains GPLv3.

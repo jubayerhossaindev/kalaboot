@@ -1,0 +1,109 @@
+# KalaBoot — Continuous Integration
+#
+# Free tier only: public GitHub repo -> GitHub Actions minutes are free.
+# No paid action, no paid service, no secret is used here.
+#
+# NOTE (2026-12-24, Phase 38/70-79): this workflow has NOT been run yet.
+# It is untested until the repo is pushed to GitHub and the workflow
+# runs there for the first time. If a job fails on the runner, fix the
+# workflow (or the code) — do not weaken the checks to make it green.
+
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # ---- Format + lint + build + test, on Linux and Windows ----
+  build-test:
+    name: build+test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        rust: [stable]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: rustfmt, clippy
+
+      - name: Cache cargo registry + build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy (warnings are errors)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace
+
+      - name: cargo build --release
+        run: cargo build --workspace --release
+
+  # ---- Dependency vulnerability audit (RustSec advisory DB) ----
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: cargo audit
+        run: cargo audit
+
+  # ---- SBOM (Software Bill of Materials), CycloneDX + SPDX ----
+  # anchore/sbom-action is free and open source. It scans the built
+  # workspace and emits an SBOM artifact; nothing is published here.
+  # The SBOM artifact is attached to the workflow run only — no release
+  # is created by this workflow.
+  sbom:
+    name: SBOM (Syft)
+    runs-on: ubuntu-latest
+    needs: [build-test]
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Generate SBOM with Syft
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: kalaboot-sbom.cyclonedx.json
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kalaboot-sbom-cyclonedx
+          path: kalaboot-sbom.cyclonedx.json
+          retention-days: 90

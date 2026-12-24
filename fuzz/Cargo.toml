@@ -1,0 +1,35 @@
+[package]
+name = "kalaboot-fuzz"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Fuzz harnesses for KalaBoot core (ISO 9660, GPT, FAT32). Not part of the main workspace."
+publish = false
+
+# Own workspace root: this crate is deliberately NOT a member of the
+# KalaBoot workspace, so `cargo build/test/clippy --workspace` at the
+# repo root never touches it — and its nightly-only libFuzzer
+# dependency can never break the stable build.
+[workspace]
+
+[lib]
+name = "kalaboot_fuzz"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fuzz-runner"
+path = "src/bin/fuzz_runner.rs"
+
+[dependencies]
+kalaboot-core = { path = "../crates/kalaboot-core" }
+tempfile = "3"
+
+[dependencies.libfuzzer-sys]
+version = "0.4"
+optional = true
+
+[features]
+# Enabled only under `cargo fuzz` (nightly). The stable corpus runner
+# (`cargo run --bin fuzz-runner`) and plain `cargo check` in this
+# crate work without it.
+libfuzzer = ["dep:libfuzzer-sys"]

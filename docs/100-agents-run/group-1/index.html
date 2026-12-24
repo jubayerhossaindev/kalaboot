@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KalaBoot — ৩ ক্লিকে bootable USB</title>
+<meta name="description" content="KalaBoot — free, open source (GPLv3) bootable USB creator. ৩ ক্লিকে bootable USB বানান।">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0a0a0a; color: #f2f2f2;
+         font-family: system-ui, "Noto Sans Bengali", sans-serif; line-height: 1.6; }
+  a { color: #4ade80; }
+  header, main, footer { max-width: 880px; margin: 0 auto; padding: 0 20px; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 20px; }
+  .logo { font-size: 1.5rem; font-weight: 700; }
+  .hero { text-align: center; padding: 48px 20px 32px; }
+  .hero h1 { font-size: 2.2rem; margin: 0 0 8px; }
+  .hero p.en { color: #bdbdbd; }
+  .btn { display: inline-block; background: #14532d; color: #fff; text-decoration: none;
+         padding: 12px 28px; border-radius: 6px; font-weight: 700; margin-top: 16px; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 32px 0; }
+  .step { background: #161616; border: 1px solid #2a2a2a; border-radius: 8px; padding: 20px; }
+  .step b { font-size: 1.6rem; color: #4ade80; }
+  section { padding: 16px 0; }
+  .shot { background: #161616; border: 1px solid #2a2a2a; border-radius: 8px;
+          padding: 48px 20px; text-align: center; color: #8a8a8a; }
+  footer { border-top: 1px solid #2a2a2a; padding: 20px; color: #8a8a8a; font-size: .9rem; }
+  @media (max-width: 640px) { .steps { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">KalaBoot</div>
+  <nav><a href="#download">Download</a> &nbsp;·&nbsp; <a href="#faq">FAQ</a> &nbsp;·&nbsp; <a href="#privacy">Privacy</a></nav>
+</header>
+<main>
+  <div class="hero">
+    <h1>৩ ক্লিকে bootable USB বানান</h1>
+    <p class="en">Create a bootable USB in 3 clicks.</p>
+    <p>সম্পূর্ণ ফ্রি, ওপেন সোর্স (GPLv3)। কোনো বিজ্ঞাপন নেই, অ্যাকাউন্ট লাগে না।</p>
+    <a class="btn" href="#download">Download for Windows</a>
+    <p><small>Portable — install লাগে না। SHA-256 মিলিয়ে নিন।</small></p>
+  </div>
+
+  <div class="steps">
+    <div class="step"><b>১</b><h3>USB লাগান</h3><p>৮ GB বা বড় USB ড্রাইভ। সব ডেটা মুছে যাবে — আগেই ব্যাকআপ নিন।</p></div>
+    <div class="step"><b>২</b><h3>ISO বাছুন</h3><p>Windows বা Linux ISO ফাইল বাছুন। GPT/MBR আর UEFI/BIOS স্বয়ংক্রিয়।</p></div>
+    <div class="step"><b>৩</b><h3>START চাপুন</h3><p>সবুজ START চাপুন — প্রগতি, গতি আর লগ দেখতে পাবেন।</p></div>
+  </div>
+
+  <section>
+    <h2>কেন KalaBoot?</h2>
+    <ul>
+      <li>ছোট, দ্রুত, নেটিভ — কোনো ভারী ফ্রেমওয়ার্ক নয়।</li>
+      <li>USB speed test আর bad-block check — নষ্ট স্টিক লেখার আগেই ধরা পড়ে।</li>
+      <li>FAT32, NTFS, exFAT — ৪ GiB-এর বড় ফাইলে UEFI:NTFS।</li>
+      <li>Windows 11 ready — TPM/Secure Boot bypass ঐচ্ছিক।</li>
+    </ul>
+    <div class="shot">[ স্ক্রিনশট আসবে — অনুমোদিত UI, কালো থিম ]</div>
+  </section>
+
+  <section id="download">
+    <h2>Download</h2>
+    <ul>
+      <li><a href="#">kalaboot-1.0.0.exe</a> — Portable (প্রধান)</li>
+      <li><a href="#">kalaboot-1.0.0-setup.exe</a> — Installer (ঐচ্ছিক, NSIS)</li>
+    </ul>
+    <p><small>ডাউনলোড লিংকগুলো placeholder — আসল release এলে বদলানো হবে। প্রতিটা ফাইলের SHA-256 মিলিয়ে নিন।</small></p>
+  </section>
+
+  <section id="faq">
+    <h2>FAQ</h2>
+    <p><strong>USB-র ডেটা কি মুছে যাবে?</strong> হ্যাঁ — START চাপার আগেই সতর্কবার্তা দেখানো হয়।</p>
+    <p><strong>ভুল ড্রাইভে লেখার ভয়?</strong> সিস্টেম ডিস্ক কখনোই বাছতে দেওয়া হয় না, আর লেখার আগে দুইবার নিশ্চিতকরণ চাওয়া হয়।</p>
+    <p>আরও প্রশ্নের উত্তর — <a href="#">সম্পূর্ণ FAQ</a>।</p>
+  </section>
+
+  <section id="privacy">
+    <h2>Privacy</h2>
+    <p>কোনো tracking নেই, কোনো ডেটা সংগ্রহ নেই, কোনো অ্যাকাউন্ট নেই। এই সাইটে কোনো analytics চলে না।</p>
+  </section>
+</main>
+<footer>
+  KalaBoot — GPLv3 · <a href="#">GitHub</a> · <a href="#faq">FAQ</a> · <a href="#privacy">Privacy</a>
+</footer>
+</body>
+</html>

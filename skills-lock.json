@@ -1,0 +1,362 @@
+{
+  "skills": {
+    "algorithmic-color-palette": {
+      "commit": "28a409aedbcc02eb0aed4931d4bee0004fd3560d",
+      "computedHash": "75d9a463efa431eef348dd22f0b9d8290c4d62353c654975afdd2e37d6516792",
+      "skillPath": "skills/algorithmic-color-palette/SKILL.md",
+      "source": "dembrandt/dembrandt-skills",
+      "sourceType": "github"
+    },
+    "apca-contrast": {
+      "commit": "e1d9d73358705c405b14db0f72d2244a147269d2",
+      "computedHash": "77aaf55dd848ef618e79a2261b1f83559f04d5feb52e2a8350d1f494e7998357",
+      "skillPath": "skills/apca-contrast/SKILL.md",
+      "source": "thrillmade/thrill-skills",
+      "sourceType": "github"
+    },
+    "apple-design": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "51f46a0bb090131ec3eaff35e66e931564d9064aaf053a0498e4667471627fee",
+      "skillPath": "skills/apple-design/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "better-colors": {
+      "commit": "2c72762dbc0c87b787ee4ec3e8c9de2579e57c5a",
+      "computedHash": "d39783d5ae1d113949c09575ee16d3b0b3bcce91e1f8e663b4691dbeb0df3e66",
+      "skillPath": "skills/better-colors/SKILL.md",
+      "source": "jakubkrehel/skills",
+      "sourceType": "github"
+    },
+    "brand-color-psychology": {
+      "commit": "1f8b5083ab2406d71b16fbc06e80c21f4b1f1235",
+      "computedHash": "bc5a632cac50471c0976875156f9c582f7de6d74ccbb4b2495adc27e89d78f57",
+      "skillPath": "plugins/vibes/skills/brand-color-psychology/SKILL.md",
+      "source": "mike-coulbourn/claude-vibes",
+      "sourceType": "github"
+    },
+    "brand-guidelines": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "10067cdd9be9cd5d97c741fc6e25830135afa0e11cc71e567b75763e26d08799",
+      "skillPath": "skills/brand-guidelines/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "build-color-palette": {
+      "commit": "00781eab1dde7fdb720d63f8d6c8148bf5835a31",
+      "computedHash": "fe1c09b6be9088f796048495f8a909372d6ea30caeb3eab458ea29fe4558f292",
+      "skillPath": "skills/03-build-color-palette/SKILL.md",
+      "source": "gnurio/refactoring-ui-plugin",
+      "sourceType": "github"
+    },
+    "canvas-design": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "1866477474e694f562261008bb6a817e53f027b6347b062fbd1e2ee2eb83f20d",
+      "skillPath": "skills/canvas-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "color-accessibility-expert": {
+      "commit": "63a1e9f7ae17e1e9e7cd528908021818f592b547",
+      "computedHash": "6d062ede2e07425196494d2e6113b74310c68b70f6634abda871cbf0251dce6b",
+      "skillPath": "skills/experts/color-accessibility-expert/SKILL.md",
+      "source": "vosslab/vosslab-skills",
+      "sourceType": "github"
+    },
+    "color-contrast": {
+      "commit": "45bddad0fb1e3a0c3a05781324621d78bdacd3bc",
+      "computedHash": "c41042ef4cc9cd3c8a16ba4ade338a994b127222d874b308448a8d8e5316270f",
+      "skillPath": "skills/accessibility/color-contrast/SKILL.md",
+      "source": "dylantarre/design-system-skills",
+      "sourceType": "github"
+    },
+    "color-expert": {
+      "commit": "5bf7c7704d56bccc6aeea38c36bcf449abe56a6c",
+      "computedHash": "3a9c503277b6e29765655879003748019e10a7da1264963813f5268ac0d1f283",
+      "skillPath": "SKILL.md",
+      "source": "meodai/skill.color-expert",
+      "sourceType": "github"
+    },
+    "color-management": {
+      "commit": "b0ee09a220e6cfdbe84324b0a7c82df28667ca82",
+      "computedHash": "6ce62f38ac2fd13dd6a277355ccc6ae8978244d87d01b0cc8a6b212677df3a94",
+      "skillPath": "color-management/SKILL.md",
+      "source": "magnus919/agent-skills",
+      "sourceType": "github"
+    },
+    "color-mode-and-theme": {
+      "commit": "28a409aedbcc02eb0aed4931d4bee0004fd3560d",
+      "computedHash": "a65f3a7644fc5138d66f5a1b23fb6cd40d269a2a5fc049c7d54ff7128ff2280e",
+      "skillPath": "skills/color-mode-and-theme/SKILL.md",
+      "source": "dembrandt/dembrandt-skills",
+      "sourceType": "github"
+    },
+    "color-motion": {
+      "commit": "1af52293e16d104cf95e2f56f8b13b73a1e5d476",
+      "computedHash": "4d914d8c796bec95c0963c22861694659ed1c585558fe8ed4344bdbc03cfde21",
+      "skillPath": "skills/color-motion/SKILL.md",
+      "source": "iart-ai/motion-design-skills",
+      "sourceType": "github"
+    },
+    "color-ops": {
+      "commit": "d15079fc3345d228f916de98cd7b9e1be68ce5f9",
+      "computedHash": "27146e6b8ab2690fda5f8d018059b57bc72244e8959c879146a5087ca74bbf5e",
+      "skillPath": "skills/color-ops/SKILL.md",
+      "source": "0xDarkMatter/claude-mods",
+      "sourceType": "github"
+    },
+    "color-palette": {
+      "commit": "1260fa7439b36b18dbf16648ccc7fb44783f6c23",
+      "computedHash": "837bca002c3d13c19477ee170e6e33e152a009336d31ff77f75c26f763f8f6eb",
+      "skillPath": "plugins/design-assets/skills/color-palette/SKILL.md",
+      "source": "jezweb/claude-skills",
+      "sourceType": "github"
+    },
+    "color-palette-builder": {
+      "commit": "8b438821942c9651719926b86a4a66dd0c150cee",
+      "computedHash": "828284632cb3acb94b60e67c8dcca8659d18d7dc7d25328346faf07038a9a502",
+      "skillPath": "skills/color-palette-builder/SKILL.md",
+      "source": "skillmedev/brand-visual-identity",
+      "sourceType": "github"
+    },
+    "color-palette-extractor": {
+      "commit": "57e9c62bc97c0e941c79811f2a460bcb109bfa72",
+      "computedHash": "eb79b82fc6888857059895228b10fc3a34c3d5fea1dfa17224906afd559c4cf2",
+      "skillPath": "color-palette-extractor/SKILL.md",
+      "source": "onewave-ai/claude-skills",
+      "sourceType": "github"
+    },
+    "color-scale": {
+      "commit": "45bddad0fb1e3a0c3a05781324621d78bdacd3bc",
+      "computedHash": "534ba364b4de002ae227cec48897d5ac0cd2652e26203cce6d6130f1cb0537b3",
+      "skillPath": "skills/tokens/color-scale/SKILL.md",
+      "source": "dylantarre/design-system-skills",
+      "sourceType": "github"
+    },
+    "color-system": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "f550f81c7f2979c9d6cb54b5c7b0f19c912e5d3e84d81b4c9d392e5a588a1c4c",
+      "skillPath": "ui-design/skills/color-system/SKILL.md",
+      "source": "owl-listener/designer-skills",
+      "sourceType": "github"
+    },
+    "color-system-design": {
+      "commit": "31474ff4153c88001db5ef6d4a0d64e93af8e0e2",
+      "computedHash": "9f08a25b1ce255f06fe1872282795628c2c43ce3581740da17f634830c5c5e18",
+      "skillPath": "skills/design/color-system-design/SKILL.md",
+      "source": "jacob-balslev/skills",
+      "sourceType": "github"
+    },
+    "color-theory": {
+      "commit": "d607ba305bf606605de9382609864a69ad92699b",
+      "computedHash": "7a0599e7bbb209e4a5e0caf122f84efd8b9db73df7d504af468be81917120c46",
+      "skillPath": "skills-src/color-theory/SKILL.md",
+      "source": "flitzrrr/frontend-design-skills",
+      "sourceType": "github"
+    },
+    "contrast-master": {
+      "commit": "a538edc9edfb98cdd8bae96d6b79542874b478f7",
+      "computedHash": "6e6efa5e335220e9dbfda58ccb5b9003e831a02f9e85e986deb8251100b25b48",
+      "skillPath": "skills/contrast-master/SKILL.md",
+      "source": "community-access/accessibility-agents",
+      "sourceType": "github"
+    },
+    "critique-color": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "98f7a23a5d9d814afcc478113b7f9ab219d37be1db241297c79f946ed9ceb8da",
+      "skillPath": "visual-critique/skills/critique-color/SKILL.md",
+      "source": "owl-listener/designer-skills",
+      "sourceType": "github"
+    },
+    "design-system": {
+      "commit": "85e3a3919d9e0ec7f7302a5143ec4b3e66f5f6ad",
+      "computedHash": "21e2ff3cd24ced527e2404136b56d536840de870d0818c0ab5bd9c0b3e890c7c",
+      "skillPath": "skills/design-system/SKILL.md",
+      "source": "oakoss/agent-skills",
+      "sourceType": "github"
+    },
+    "design-token": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "3dbc113828d4d8fdc470873124306877421b4b264406420f10814709c6e6a0d0",
+      "skillPath": "design-systems/skills/design-token/SKILL.md",
+      "source": "owl-listener/designer-skills",
+      "sourceType": "github"
+    },
+    "design-token-audit": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "20f801fafe2c11f22437206440bceca240ea04a745918f1f9843a10a4fbfbe2c",
+      "skillPath": "designer-toolkit/skills/design-token-audit/SKILL.md",
+      "source": "owl-listener/designer-skills",
+      "sourceType": "github"
+    },
+    "design-tokens": {
+      "commit": "c259656c76d9758d7ead46b0d2f125cbe84f8665",
+      "computedHash": "2ed4192ea7e273c57f80da63db0925ac4d1f4ce8c0ddec3f1ec1d199db080234",
+      "skillPath": "design-tokens/SKILL.md",
+      "source": "julianoczkowski/designer-skills",
+      "sourceType": "github"
+    },
+    "emil-design-eng": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "04a0079d8c7ffa2223872da7ec4422608ceefa5e07b714355ed9b7000c028b3d",
+      "skillPath": "skills/emil-design-eng/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "frontend-ui-engineering": {
+      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
+      "computedHash": "90c4d59a0688d95873431aa6ed2c4b428578ee5923e4c8061a4afa11c80e2ee6",
+      "skillPath": "skills/frontend-ui-engineering/SKILL.md",
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
+    },
+    "impeccable": {
+      "commit": "3c761b60f7ef4c27c8254692b7138b63ff9a90df",
+      "computedHash": "f34f224228e2b70c9d32ea14a2ccf90363811e55936fe1f43e7b6d81b966023e",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
+    "leonardo-colors": {
+      "commit": "eb6481da40df27654ac8efa42038007f6fad2431",
+      "computedHash": "9fb405de8f8c42a8589ac46ea16d9c340637a733daeb71b5fc3a4f86b20a9e49",
+      "skillPath": "skills/leonardo-colors/SKILL.md",
+      "source": "adobe/leonardo",
+      "sourceType": "github"
+    },
+    "manage-color-contrast": {
+      "commit": "00781eab1dde7fdb720d63f8d6c8148bf5835a31",
+      "computedHash": "2a758890d3023a7362931ad68097ac7bc7f2e326137f2d32e505baf6830dc141",
+      "skillPath": "skills/09-manage-color-contrast/SKILL.md",
+      "source": "gnurio/refactoring-ui-plugin",
+      "sourceType": "github"
+    },
+    "oklch-color-space": {
+      "commit": "e1d9d73358705c405b14db0f72d2244a147269d2",
+      "computedHash": "9ab2d1da430056ac27f2d47d638916f97c2ed9877f2e76f6f4be243994735388",
+      "skillPath": "skills/oklch-color-space/SKILL.md",
+      "source": "thrillmade/thrill-skills",
+      "sourceType": "github"
+    },
+    "oklch-skill": {
+      "commit": "50eae510b2f7dfd112d549a6159ba3bfbb038c37",
+      "computedHash": "b182e7e02a3411268cdd8fb9cea6839062c6673ef6ec1adcdd3e5e66554a63ef",
+      "skillPath": "skills/oklch-skill/SKILL.md",
+      "source": "jakubkrehel/oklch-skill",
+      "sourceType": "github"
+    },
+    "shadcn": {
+      "commit": "b37b8de86abf8da35698ac8a0249118959330ed6",
+      "computedHash": "837ecde5b9364a0fd9b8c422c00476e7b3e962d94d6380d6a203d5b6913463ed",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "source": "shadcn-ui/ui",
+      "sourceType": "github"
+    },
+    "status-colors-and-errors": {
+      "commit": "28a409aedbcc02eb0aed4931d4bee0004fd3560d",
+      "computedHash": "7d2f9a24323906a1d8da7e71b63f371c9b62cc76164724f8e43be38f14fb76c3",
+      "skillPath": "skills/status-colors-and-errors/SKILL.md",
+      "source": "dembrandt/dembrandt-skills",
+      "sourceType": "github"
+    },
+    "taste-color": {
+      "commit": "c4a6bff0871eb4b15371b0e7d2751628b0ed4608",
+      "computedHash": "79d50ad0f2c79fd9b3a798acb033a551323faa39cab4cb96071c25fd6a7331b0",
+      "skillPath": "skills/taste-color/SKILL.md",
+      "source": "madebymustafa/design-taste",
+      "sourceType": "github"
+    },
+    "theme-factory": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "f426a07c06316201360be19324f2689c5bd3ab2d1669848c9383c321efa4386f",
+      "skillPath": "skills/theme-factory/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "ui-ux-pro-max": {
+      "commit": "96cb393334889490f551333ebbc0257852df712e",
+      "computedHash": "1fe420a2f39603711026ddd37c2adb38675be03c77f8ec8afc249ad492413d04",
+      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github"
+    },
+    "ux-color": {
+      "commit": "5007cd0241ccaa51ae2e4681f9618912dc10e239",
+      "computedHash": "ed58e5dc89da7380d72acfd256d093caadb06617fda07e6545477fde3dd312ad",
+      "skillPath": "ux/foundations/color/SKILL.md",
+      "source": "uxcel-lab/product-skills",
+      "sourceType": "github"
+    },
+    "vercel-composition-patterns": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "b65525acaa709f7565aefd21d5def822cb4169cb1e78cd0e4fef630f084ff088",
+      "skillPath": "skills/composition-patterns/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5b2570ca07db182833ba721f0f2c4482370a91a2d4b494050c3388fb8efe6a05",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vercel-react-view-transitions": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "9fd42b262389ec3bf42be149437823e98263c308323e44cebf33a2fe28c4eeb4",
+      "skillPath": "skills/react-view-transitions/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "wcag-audit-perceivable-color-blindness": {
+      "commit": "7fc6eec6adfe1b5509b9e022a163c0a70d6618b5",
+      "computedHash": "9ffbebe6288ebad3ae27fee01516c39fea94a07eb94d1a7a8502f9ffb9a5642a",
+      "skillPath": "skills/wcag-audit-perceivable-color-blindness/SKILL.md",
+      "source": "Jkense/agent-skills-wcag",
+      "sourceType": "github"
+    },
+    "wcag-audit-perceivable-color-contrast": {
+      "commit": "7fc6eec6adfe1b5509b9e022a163c0a70d6618b5",
+      "computedHash": "22c8f587353839fce0083d04cb47d4641e5a1eed17abb7b51c3f5fb8f833f60b",
+      "skillPath": "skills/wcag-audit-perceivable-color-contrast/SKILL.md",
+      "source": "Jkense/agent-skills-wcag",
+      "sourceType": "github"
+    },
+    "wcag-color-contrast": {
+      "commit": "cfa6817f796fccdc1e7e70aecf3233a848ff83e5",
+      "computedHash": "60947908bd2b50e8f251acac4640ab19cacbbb7ca1338b733cc915028ec2bfcf",
+      "skillPath": "plugins/qa-accessibility/skills/wcag-color-contrast/SKILL.md",
+      "source": "testland/qa",
+      "sourceType": "github"
+    },
+    "wcag-contrast": {
+      "commit": "e1d9d73358705c405b14db0f72d2244a147269d2",
+      "computedHash": "e44b19296b796ea44588542d97994b02bf3c830ae2c14dd05aefcdd3a4a2efae",
+      "skillPath": "skills/wcag-contrast/SKILL.md",
+      "source": "thrillmade/thrill-skills",
+      "sourceType": "github"
+    },
+    "web-design-guidelines": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71",
+      "skillPath": "skills/web-design-guidelines/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "webapp-testing": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "48cd9a742a59250edec6db89cf081ef5465f365e2133f6d6c5e29c380b754b7d",
+      "skillPath": "skills/webapp-testing/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

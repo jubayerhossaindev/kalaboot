@@ -1,0 +1,4 @@
+// KalaBoot application manifest resource.
+// 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID, 24 = RT_MANIFEST.
+// Compiled by build.rs with windres (MinGW) or rc.exe (MSVC).
+1 24 "kalaboot.manifest"

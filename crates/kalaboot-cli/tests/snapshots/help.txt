@@ -1,0 +1,13 @@
+KalaBoot — bootable USB creator
+
+Usage: kalaboot-cli <COMMAND>
+
+Commands:
+  list    List physical disks (removable USB sticks are the safe targets)
+  verify  Analyse an ISO image: ISO 9660 / El Torito boot info + all four checksums
+  write   Write an ISO image onto a disk (DESTROYS all data on it)
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version

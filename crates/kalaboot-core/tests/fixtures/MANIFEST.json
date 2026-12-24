@@ -1,0 +1,36 @@
+{
+  "generated_by": "scripts/gen-test-fixtures.py",
+  "note": "Synthetic fixtures only \u2014 no real ISO was downloaded.",
+  "fixtures": [
+    {
+      "file": "windows-uefi-bios.iso",
+      "bytes": 53248,
+      "sha256": "e16ecf09e05bbe09bfc85f1d93f94ddd187a08ba2b83f1d9fb908b2a7a3b9361"
+    },
+    {
+      "file": "linux-uefi-only.iso",
+      "bytes": 53248,
+      "sha256": "34c3051f8c1a61e2afff1682531bddc183e5a10663290a14305505a422b1a9ed"
+    },
+    {
+      "file": "non-bootable.iso",
+      "bytes": 53248,
+      "sha256": "22817238589216526a5cc8644a87adad12171649ef62fef18e48305d09bfb380"
+    },
+    {
+      "file": "bad-magic.iso",
+      "bytes": 65536,
+      "sha256": "de2f256064a0af797747c2b97505dc0b9f3df0de4f489eac731c23ae9ca9cc31"
+    },
+    {
+      "file": "truncated.iso",
+      "bytes": 5,
+      "sha256": "6d4e9dd31bfba84763495db2394739d782e1ab3c7efbc37b6deadc9a732573d8"
+    },
+    {
+      "file": "blank-1m.img",
+      "bytes": 1048576,
+      "sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+    }
+  ]
+}

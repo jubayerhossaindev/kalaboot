@@ -1,0 +1,49 @@
+[package]
+name = "kalaboot-windows"
+version = "1.0.0"
+edition = "2021"
+description = "KalaBoot — Bootable USB Creator. Native Windows GUI (raw Win32, no web UI, no Tauri, no egui)."
+license.workspace = true
+
+[[bin]]
+name = "kalaboot"
+path = "src/main.rs"
+
+[dependencies]
+# kalaboot-core is built in parallel. Code against this exact contract only:
+#   Disk { index, name, size_bytes, serial, removable, is_system,
+#          drive_letter: Option<char>, bus_type }
+#   list_disks() -> Vec<Disk>; is_safe_target(&Disk) -> bool
+#   IsoInfo { path, size_bytes, sha256, is_windows, is_uefi_bootable, is_bios_bootable }
+#   analyse_iso(&Path) -> Result<IsoInfo, KalabootError>
+#   sha256_file(&Path, &mut dyn FnMut(u64, u64)) -> Result<String, KalabootError>
+#   Progress { bytes_done, total_bytes, bytes_per_sec, eta_secs,
+#              current_file, percent }
+#   write_dd(&Path, &Disk, &mut dyn FnMut(Progress), &AtomicBool)
+#     -> Result<(), KalabootError>
+# kalaboot-core is an unconditional dependency: `locales.rs`
+# (`locfile_strings`) and other modules use it on every platform,
+# and the core itself compiles on Linux (Windows-only parts are
+# cfg-gated inside the core).
+kalaboot-core = { path = "../kalaboot-core" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
