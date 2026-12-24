@@ -54,16 +54,13 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Cache cargo registry + build
-        uses: actions/cache@v6
+      # Restore cargo registry + build cache (same shared cache as
+      # the CI job, Windows runner gets its own OS-specific cache).
+      - name: Cache cargo registry + build (restore)
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
+          shared-key: kalaboot-ci
+          cache-on-failure: true
 
       - name: cargo fmt --check
         run: cargo fmt --all -- --check

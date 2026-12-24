@@ -3,10 +3,10 @@
 # Free tier only: public GitHub repo -> GitHub Actions minutes are free.
 # No paid action, no paid service, no secret is used here.
 #
-# NOTE (2026-12-24, Phase 38/70-79): this workflow has NOT been run yet.
-# It is untested until the repo is pushed to GitHub and the workflow
-# runs there for the first time. If a job fails on the runner, fix the
-# workflow (or the code) — do not weaken the checks to make it green.
+# NOTE (2026-12-24): CI runs on every push to main. Cargo packages
+# are restored from cache (Swatinem/rust-cache) so Linux/Windows
+# builds reuse the registry + target dir instead of downloading
+# and recompiling everything each run.
 
 name: CI
 
@@ -39,16 +39,14 @@ jobs:
           toolchain: ${{ matrix.rust }}
           components: rustfmt, clippy
 
-      - name: Cache cargo registry + build
-        uses: actions/cache@v6
+      # Restore cargo registry + build cache (Linux reuses the cached
+      # packages; cache is saved again at the end of the job, even
+      # when a later step fails, so the next run is fast too).
+      - name: Cache cargo registry + build (restore)
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
+          shared-key: kalaboot-ci
+          cache-on-failure: true
 
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
@@ -73,7 +71,10 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache cargo packages (registry + cargo-audit binary)
+      # Same shared cache as the CI build-test job: the audit job
+      # restores the Linux cargo registry instead of re-downloading
+      # every package. The cargo-audit binary itself is cached too.
+      - name: Cache cargo packages (restore)
         id: cache-audit
         uses: actions/cache@v6
         with:
