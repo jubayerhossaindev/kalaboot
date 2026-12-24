@@ -1708,6 +1708,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
         ID_DEVICE,
         font,
     );
+    crate::startup::startup_log("create_controls: device combo created");
 
     ctl(
         "STATIC",
@@ -2040,6 +2041,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
     }
 
     let progress = create_progress(hwnd, m, 772, w, 40);
+    crate::startup::startup_log("create_controls: progress bar created");
     let start = ctl(
         "BUTTON",
         t(lang, "start"),
@@ -2201,6 +2203,7 @@ fn create_controls(hwnd: HWND, g: &mut App) {
         status_line: status_line_ctl,
         footer,
     });
+    crate::startup::startup_log("create_controls: done");
 }
 
 // ---------------------------------------------------------------------------
@@ -2469,8 +2472,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
+            crate::startup::startup_log("WM_CREATE: begin");
             // One App instance, owned by the APP static for the whole run.
             let _ = APP.set(Mutex::new(App::new(hwnd)));
+            crate::startup::startup_log("WM_CREATE: App created");
             let mut g = app_lock();
             g.font = make_font(false, -15);
             g.font_bold = make_font(true, -15);
@@ -2479,8 +2484,10 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             g.bg_brush = CreateSolidBrush(COLORREF(colorref(g.theme.bg)));
             g.field_brush = CreateSolidBrush(COLORREF(colorref(g.theme.field)));
             g.danger_brush = CreateSolidBrush(COLORREF(colorref(KB_DANGER)));
+            crate::startup::startup_log("WM_CREATE: fonts and brushes ready");
             g.state.format.volume_label = "WINDOWS11_23H2".to_string();
             create_controls(hwnd, &mut g);
+            crate::startup::startup_log("WM_CREATE: controls created");
             let device_hwnd = g.handles.as_ref().map(|h| h.device);
             drop(g);
             if let Some(hd) = device_hwnd {
@@ -3606,7 +3613,23 @@ pub fn run() -> i32 {
         return 1;
     }
     crate::startup::startup_log("window class registered");
+    // Common controls (COMBOBOX, progress bar, …) must be
+    // initialised before any of them is created — Rufus does this
+    // in `InitCommonControlsEx` too. Without it, control creation
+    // on a real machine can misbehave.
+    {
+        use windows::Win32::UI::Controls::{
+            InitCommonControlsEx, ICC_PROGRESS_CLASS, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX,
+        };
+        let icc = INITCOMMONCONTROLSEX {
+            dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+            dwICC: ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS,
+        };
+        let ok = unsafe { InitCommonControlsEx(&icc) };
+        crate::startup::startup_log(&format!("common controls initialised: {}", ok.as_bool()));
+    }
     let title = wide("KalaBoot — Bootable USB Creator");
+    crate::startup::startup_log("creating main window...");
     let hwnd = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
