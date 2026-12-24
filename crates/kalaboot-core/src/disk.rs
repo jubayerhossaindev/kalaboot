@@ -52,12 +52,13 @@ pub fn list_disks() -> Vec<Disk> {
 }
 
 /// Resolve the OS device path for a disk (e.g. `/dev/sdb`,
-/// `\\.\PhysicalDrive1`). A name starting with `/` is used verbatim:
-/// this is the test hook that lets unit tests point a [`Disk`] at a
-/// temp file instead of a real device. Production disk names never
-/// start with `/`.
+/// `\\.\PhysicalDrive1`). A name that is an absolute path on the
+/// current platform is used verbatim: this is the test hook that lets
+/// unit tests point a [`Disk`] at a temp file instead of a real
+/// device. Production disk names are never absolute paths
+/// (`sdb`, `PhysicalDrive1`).
 pub(crate) fn device_path(disk: &Disk) -> PathBuf {
-    if disk.name.starts_with('/') {
+    if std::path::Path::new(&disk.name).is_absolute() {
         return PathBuf::from(&disk.name);
     }
     imp::device_path(disk)
@@ -553,12 +554,18 @@ mod tests {
     #[test]
     fn device_path_uses_test_hook_for_absolute_names() {
         let d = disk(true, false);
+        // The platform device path for a bare name differs per OS.
+        #[cfg(unix)]
         assert_eq!(device_path(&d).to_string_lossy(), "/dev/sdb");
+        #[cfg(windows)]
+        assert_eq!(device_path(&d).to_string_lossy(), r"\\.\PhysicalDrive0");
+        // The test hook is any absolute path on the current platform
+        // (temp_dir is absolute on both Unix and Windows).
         let mut t = d.clone();
-        t.name = "/tmp/kalaboot-test-target.img".to_string();
-        assert_eq!(
-            device_path(&t).to_string_lossy(),
-            "/tmp/kalaboot-test-target.img"
-        );
+        t.name = std::env::temp_dir()
+            .join("kalaboot-test-target.img")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(device_path(&t).to_string_lossy(), t.name);
     }
 }

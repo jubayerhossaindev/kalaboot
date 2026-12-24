@@ -36,12 +36,12 @@ pub fn require_elevation() -> Result<(), KalabootError> {
 }
 
 /// Elevation gate for a write target: temp-file test targets (a disk
-/// name that is an absolute path) need no elevation; every real
-/// device does. This is what the CLI calls before `write_dd` /
-/// `write_iso_mode`, so `--yes` on a real disk without elevation
+/// name that is an absolute path on the current platform) need no
+/// elevation; every real device does. This is what the CLI calls before
+/// `write_dd` / `write_iso_mode`, so `--yes` on a real disk without elevation
 /// fails fast with a clear message instead of an I/O error.
 pub fn require_elevation_for_disk(disk: &Disk) -> Result<(), KalabootError> {
-    if disk.name.starts_with('/') {
+    if std::path::Path::new(&disk.name).is_absolute() {
         return Ok(()); // test hook: temp file, no device involved
     }
     require_elevation()
@@ -96,27 +96,40 @@ mod tests {
 
     #[test]
     fn elevation_check_agrees_with_uid() {
-        // This VM runs the tests as root (uid 0), so elevation must
-        // report true here; on a non-root machine it reports false.
-        // The assertion is written against the same source of truth
-        // the implementation reads, so it holds on either.
-        let uid0 = std::fs::read_to_string("/proc/self/status")
-            .ok()
-            .and_then(|s| {
-                s.lines()
-                    .find(|l| l.starts_with("Uid:"))
-                    .and_then(|l| l[4..].split_whitespace().next()?.parse::<u32>().ok())
-            })
-            .is_some_and(|uid| uid == 0);
-        assert_eq!(is_elevated(), uid0);
-        assert_eq!(require_elevation().is_ok(), uid0);
+        // The two APIs must always agree with each other, on every
+        // platform (GitHub Windows runners run elevated; dev machines
+        // usually do not — either way the agreement holds).
+        assert_eq!(require_elevation().is_ok(), is_elevated());
+        #[cfg(unix)]
+        {
+            // This VM runs the tests as root (uid 0), so elevation must
+            // report true here; on a non-root machine it reports false.
+            // The assertion is written against the same source of truth
+            // the implementation reads, so it holds on either.
+            let uid0 = std::fs::read_to_string("/proc/self/status")
+                .ok()
+                .and_then(|s| {
+                    s.lines()
+                        .find(|l| l.starts_with("Uid:"))
+                        .and_then(|l| l[4..].split_whitespace().next()?.parse::<u32>().ok())
+                })
+                .is_some_and(|uid| uid == 0);
+            assert_eq!(is_elevated(), uid0);
+        }
+        // On Windows there is no UID: `IsUserAnAdmin` is the check,
+        // and the agreement assertion above is the meaningful one.
     }
 
     #[test]
     fn test_hook_disk_needs_no_elevation() {
         let disk = Disk {
             index: 99,
-            name: "/tmp/kalaboot-test-target.img".to_string(),
+            // Absolute on the current platform (temp_dir is absolute
+            // on both Unix and Windows) — the test hook.
+            name: std::env::temp_dir()
+                .join("kalaboot-test-target.img")
+                .to_string_lossy()
+                .into_owned(),
             size_bytes: 0,
             serial: "TEST".to_string(),
             removable: true,

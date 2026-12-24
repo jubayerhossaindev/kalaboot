@@ -3025,6 +3025,11 @@ fn total_data_bytes(dentry: &WimDentry, wim: &WimFile) -> u64 {
 /// Apply creation / access / write times to `path`. Access and
 /// write times use `std`; on Windows the creation time is set with
 /// `SetFileTime` (std cannot set it).
+///
+/// On Windows the handle must carry `FILE_WRITE_ATTRIBUTES` (a plain
+/// read-only `File::open` cannot `set_times` — it fails silently and
+/// the file keeps its creation time), and directories need
+/// `FILE_FLAG_BACKUP_SEMANTICS` to open at all.
 fn apply_times(path: &Path, dentry: &WimDentry) {
     let mut times = fs::FileTimes::new();
     if let Some(t) = filetime_to_system_time(dentry.last_access_time) {
@@ -3033,6 +3038,20 @@ fn apply_times(path: &Path, dentry: &WimDentry) {
     if let Some(t) = filetime_to_system_time(dentry.last_write_time) {
         times = times.set_modified(t);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        if let Ok(f) = std::fs::OpenOptions::new()
+            .access_mode(FILE_WRITE_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+        {
+            let _ = f.set_times(times);
+        }
+    }
+    #[cfg(not(windows))]
     if let Ok(f) = File::open(path) {
         let _ = f.set_times(times);
     }

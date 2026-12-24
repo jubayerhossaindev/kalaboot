@@ -583,16 +583,22 @@ mod tests {
         };
         let mut state = SpeedTestUiState::default();
         state.start();
-        let err = run_speed_test_with_progress(
-            Path::new("/nonexistent/kalaboot-nope-dir"),
-            cfg,
-            |p, ph| state.on_progress(p, ph),
-        )
-        .unwrap_err();
+        // A directory that is guaranteed missing on every platform
+        // (a nonexistent child of the system temp dir).
+        let missing = std::env::temp_dir().join("kalaboot-nope-dir-does-not-exist");
+        let err = run_speed_test_with_progress(&missing, cfg, |p, ph| state.on_progress(p, ph))
+            .unwrap_err();
         assert!(matches!(err, KalabootError::Io(_)));
         state.fail(err.to_string());
         assert_eq!(state.phase, SpeedTestPhase::Failed);
-        assert!(state.display_text().contains("No such file"));
+        // The display must surface the OS error: "No such file or
+        // directory" on Unix, "The system cannot find the path
+        // specified" on Windows.
+        let text = state.display_text();
+        assert!(
+            text.contains("No such file") || text.contains("cannot find the path"),
+            "{text}"
+        );
     }
 
     #[test]

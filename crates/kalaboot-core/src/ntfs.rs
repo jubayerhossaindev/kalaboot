@@ -445,6 +445,19 @@ pub fn write_uefi_ntfs_chain(
                 .to_string(),
         ));
     }
+    #[cfg(windows)]
+    if let Some(letter) = data_drive_letter {
+        // Fail fast, before the layout is written, when the data
+        // partition's drive letter has no volume behind it (e.g. a
+        // stale letter): format.com would only fail after the layout
+        // was already written to the target.
+        let root = format!("{letter}:\\");
+        if !Path::new(&root).exists() {
+            return Err(KalabootError::NotSupported(format!(
+                "cannot format the NTFS data partition: drive {letter}: is not available on this Windows system, so the Windows OS format path (format.com) has no volume to format"
+            )));
+        }
+    }
     let mut split = write_uefi_ntfs_layout(target, label, blob, manifest)?;
     if let Some(letter) = data_drive_letter {
         format_uefi_ntfs_data(letter, label)?;
@@ -472,15 +485,27 @@ mod tests {
 
     #[test]
     fn ntfs_os_format_reports_its_limit_off_windows() {
-        // On this (Linux) VM the OS format path does not exist: the
-        // error must say so plainly, not pretend to format.
-        let err = format_ntfs_os(&test_disk(), "TEST").unwrap_err();
-        let msg = format!("{err}");
-        assert!(
-            msg.contains("Windows") && msg.contains("not available"),
-            "{msg}"
-        );
-        assert!(matches!(err, KalabootError::NotSupported(_)));
+        // Off Windows the OS format path does not exist: the error
+        // must say so plainly, not pretend to format.
+        #[cfg(not(windows))]
+        {
+            let err = format_ntfs_os(&test_disk(), "TEST").unwrap_err();
+            let msg = format!("{err}");
+            assert!(
+                msg.contains("Windows") && msg.contains("not available"),
+                "{msg}"
+            );
+            assert!(matches!(err, KalabootError::NotSupported(_)));
+        }
+        // On Windows the OS format path exists, but this test disk
+        // has no drive letter, so there is no volume to format.
+        #[cfg(windows)]
+        {
+            let err = format_ntfs_os(&test_disk(), "TEST").unwrap_err();
+            let msg = format!("{err}");
+            assert!(msg.contains("no drive letter"), "{msg}");
+            assert!(matches!(err, KalabootError::NotSupported(_)));
+        }
     }
 
     #[test]
