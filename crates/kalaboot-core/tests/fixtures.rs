@@ -29,7 +29,13 @@ fn windows_fixture_is_windows_bios_and_uefi() {
     assert!(info.is_windows, "setup.exe + install.wim present");
     assert!(info.is_bios_bootable, "El Torito x86 boot entry");
     assert!(info.is_uefi_bootable, "efi/boot/bootx64.efi present");
-    assert_eq!(info.sha256.len(), 64);
+    // analyse_iso is a fast metadata pass: it must NOT hash the whole
+    // file (the verify pass does that, with progress), so the digest
+    // field stays empty here by contract.
+    assert!(
+        info.sha256.is_empty(),
+        "analyse_iso must not hash the file — the verify pass computes SHA-256"
+    );
     let files = list_iso_files(&fixture("windows-uefi-bios.iso")).unwrap();
     let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(

@@ -53,6 +53,10 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::Bn, "subtitle") => "বুটেবল ইউএসবি ক্রিয়েটর",
         (Lang::En, "device") => "Device",
         (Lang::Bn, "device") => "ডিভাইস",
+        (Lang::En, "section_drive_properties") => "Drive Properties",
+        (Lang::Bn, "section_drive_properties") => "ড্রাইভ প্রোপার্টিজ",
+        (Lang::En, "section_format_options") => "Format Options",
+        (Lang::Bn, "section_format_options") => "ফরম্যাট অপশন",
         (Lang::En, "boot_selection") => "Boot selection",
         (Lang::Bn, "boot_selection") => "বুট নির্বাচন",
         (Lang::En, "select") => "SELECT",
@@ -158,7 +162,10 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "checksum_title") => "Checksum — KalaBoot",
         (Lang::Bn, "checksum_title") => "চেকসাম — KalaBoot",
         (Lang::En, "copy_sha256") => "Copy SHA-256",
-        (Lang::Bn, "copy_sha256") => "SHA-256 কপি করুন",
+        // "SHA-256 কপি করুন" is ~100 px at 12 px and clips in the
+        // 88 px Copy button next to the SHA-256 row; "SHA-256 কপি"
+        // (~70 px) fits.
+        (Lang::Bn, "copy_sha256") => "SHA-256 কপি",
         (Lang::En, "checksum_note") => {
             "All four checksums are computed in one streaming pass when the ISO is verified."
         }
@@ -281,7 +288,9 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "update_title") => "Check for updates",
         (Lang::Bn, "update_title") => "আপডেট পরীক্ষা করুন",
         (Lang::En, "update_check_now") => "Check now",
-        (Lang::Bn, "update_check_now") => "এখনই পরীক্ষা করুন",
+        // "এখনই পরীক্ষা করুন" is ~97 px at 12 px and clips in the
+        // 88 px Check Now button; "যাচাই করুন" (~57 px) fits.
+        (Lang::Bn, "update_check_now") => "যাচাই করুন",
         (Lang::En, "update_include_betas") => "Include beta versions",
         (Lang::Bn, "update_include_betas") => "বিটা সংস্করণ অন্তর্ভুক্ত করুন",
         (Lang::En, "update_never") => "Never",
@@ -491,6 +500,8 @@ pub fn t_code(code: &str, key: &str) -> String {
 pub const ALL_KEYS: &[&str] = &[
     "subtitle",
     "device",
+    "section_drive_properties",
+    "section_format_options",
     "boot_selection",
     "select",
     "boot_placeholder",

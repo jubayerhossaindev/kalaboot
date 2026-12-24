@@ -28,7 +28,13 @@ fn g5_malformed_iso_fixtures_fail_cleanly() {
         // must be Err; blank/non-bootable may parse as non-bootable ISO.
         match r {
             Ok(info) => {
-                assert_eq!(info.sha256.len(), 64, "successful parse must hash");
+                // analyse_iso is a fast metadata pass: it must NOT hash
+                // the whole file (the verify pass does that, with
+                // progress), so the digest field stays empty here.
+                assert!(
+                    info.sha256.is_empty(),
+                    "analyse_iso must not hash the file — the verify pass computes SHA-256"
+                );
                 assert!(
                     !info.is_windows || !name.starts_with("bad"),
                     "{name}: bad magic must not claim Windows"
@@ -59,7 +65,10 @@ fn g5_valid_iso_fixtures_parse() {
         info.is_bios_bootable,
         "Windows fixture must be BIOS-bootable"
     );
-    assert_eq!(info.sha256.len(), 64);
+    assert!(
+        info.sha256.is_empty(),
+        "analyse_iso must not hash the file — the verify pass computes SHA-256"
+    );
     let files = list_iso_files(&p).expect("valid fixture must list files");
     assert!(!files.is_empty(), "valid ISO must list at least one file");
 }

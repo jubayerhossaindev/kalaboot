@@ -16,16 +16,39 @@
 | `--kb-bg-black` | `#0A0A0A` | সাদা লেখা 19.80:1 | Black মোড ব্যাকগ্রাউন্ড |
 | `--kb-bg-white` | `#FFFFFF` | কালো লেখা 21.00:1 | White মোড ব্যাকগ্রাউন্ড |
 | `--kb-field-black` | `#1C1C1E` | — | Black মোড ফিল্ড |
+| `--kb-field2-black` | `#242426` | — | Black মোড CANCEL বোতাম, দ্বিতীয় ফিল্ড |
+| `--kb-field2-white` | `#F4F4F5` | — | White মোড CANCEL বোতাম, দ্বিতীয় ফিল্ড |
+| `--kb-label-black` | `#E3E3E8` | কালো bg-তে 15.48:1 | Black মোড ফিল্ড লেবেল |
+| `--kb-label-white` | `#27272A` | সাদা bg-তে 14.89:1 | White মোড ফিল্ড লেবেল |
+| `--kb-muted-black` | `#C7C7CC` | কালো bg-তে 11.76:1 | Black মোড দ্বিতীয় লেখা (subtitle, status, footer, log) |
+| `--kb-muted-white` | `#3F3F46` | সাদা bg-তে 10.44:1 | White মোড দ্বিতীয় লেখা |
+| `--kb-border-black` | `#6E6E73` | ফিল্ডে 3.36:1, bg-তে 3.90:1 | Black মোড ফিল্ড বর্ডার, separator, progress বর্ডার |
+| `--kb-border-white` | `#767676` | সাদা bg-তে 4.54:1 | White মোড ফিল্ড বর্ডার |
+| `--kb-divider-black` | `#333336` | — | Black মোড divider |
+| `--kb-divider-white` | `#D9D9DE` | — | White মোড divider |
+| `--kb-footer-black` | `#141414` | — | Black মোড ফুটার |
+| `--kb-footer-white` | `#F4F4F5` | — | White মোড ফুটার |
+| `--kb-dlg-black` | `#161617` | — | Black মোড ডায়ালগ ব্যাকগ্রাউন্ড |
+| `--kb-dlg-white` | `#FFFFFF` | — | White মোড ডায়ালগ ব্যাকগ্রাউন্ড |
+| `--kb-logo-black` | `#FFFFFF` | — | Black মোড কাকের রঙ |
+| `--kb-logo-white` | `#111111` | — | White মোড কাকের রঙ |
+| `--kb-track-black` | `#000000` | সবুজ ভরা অংশের সঙ্গে 3.29:1 | Black মোড progress track (ফিল্ড `#1C1C1E` নয় — fill/track 3:1 গেটের জন্য) |
+| `--kb-track-white` | `#FFFFFF` | সবুজ ভরা অংশের সঙ্গে 6.39:1 | White মোড progress track (1 px বর্ডারে দৃশ্যমান) |
+| `--kb-on-disabled` | `#FFFFFF` | disabled bg-তে 5.74:1 | Disabled বোতামের লেখা |
 | `--kb-text-black` | `#FFFFFF` | — | Black মোড লেখা |
 | `--kb-text-white` | `#111111` | — | White মোড লেখা |
 | `--kb-focus` | `#005FCC` / `#4DA3FF` | — | Focus indicator |
-| `--kb-green-on-black` | `#0B6E2F` on `#0A0A0A` | 3.29:1 | শুধু non-text (bar/border) — লেখায় নয় |
+| `--kb-green-on-black` | `#0B6E2F` on `#0A0A0A` | 3.10:1 | শুধু non-text (bar/border) — লেখায় নয় |
+| `--kb-verify-ok-dark` | `#7ED491` | কালো bg-তে 11.04:1 | Black মোড verify "OK" লেখা (`#0B6E2F` লেখায় 3.10:1 — ফেল) |
+| `--kb-verify-err-dark` | `#FF8A80` | কালো bg-তে 8.67:1 | Black মোড verify "failed" লেখা (`#C81E1E` লেখায় 3.45:1 — ফেল) |
+| `--kb-danger-bg-black` | `rgba(200,30,30,.16)` | — | Black মোড danger প্যানেলের হালকা ব্যাকগ্রাউন্ড |
+| `--kb-danger-bg-white` | `#FDECEC` | — | White মোড danger প্যানেলের হালকা ব্যাকগ্রাউন্ড |
 
 ## Semantic tokens (KB-UI-05)
 
 | Token | Value | White/black text contrast | ব্যবহার |
 |---|---|---|---|
-| `--kb-warning` | `#FFC400` | কালো লেখা 13.15:1 (AAA) | WARNING ডায়ালগ |
+| `--kb-warning` | `#FFC400` | `#111111` লেখা 11.82:1 (AAA) | WARNING ডায়ালগ |
 | `--kb-on-warning` | `#111111` | — | Warning-এর ওপর লেখা |
 | `--kb-error` | `#C81E1E` | সাদা লেখা 5.74:1 (AA) | Error / ভুল-ডিস্ক সতর্কতা |
 | `--kb-danger` | `#C81E1E` | সাদা লেখা 5.74:1 (AA) | ধ্বংসাত্মক কাজ (write/erase) |
@@ -54,6 +77,18 @@ Green `#0B6E2F` থেকে 11-ধাপ tonal scale (OKLCH, hue ধরে র�
 Neutral tonal steps (`--kb-neutral-50` … `--kb-neutral-900`): OKLCH achromatic,
 50 `#FAFAFA` → 900 `#111111`। শুধু `--kb-green-600` (`#0B6E2F`)-ই START/progress-এ
 ব্যবহার হবে; বাকি ধাপ hover/সীমানা/সূক্ষ্ম ভিন্নতায়।
+
+> নোট (নামকরণের অমিল, rename নয়): `theme.rs`-এ `KB_GREEN_PRESSED`
+> (`#095A27`)-এর মন্তব্যে `--kb-green-700` লেখা আছে, কিন্তু এই টেবিলে
+> `#095A27` হলো green-700-এর কাছাকাছি ধাপ আর `#0B6E2F` হলো green-600 —
+> ধাপের নামকরণ টোকেনের সঙ্গে পুরোপুরি মেলে না; মানগুলো ঠিক আছে।
+
+## Progress লেখা (দুই ভাগে আঁকা)
+
+Progress বারের মাঝখানের লেখা fill-এর সীমানায় দুই রঙে আঁকা হয় (Figma-র
+মতো): সবুজ ভরা অংশের ওপর সাদা, খালি track-এর ওপর থিমের লেখার রঙ
+(black মোডে সাদা, white মোডে `#111111`)। একটাই রঙে আঁকলে light মোডে
+50%-এর নিচে সাদা লেখা track-এ পড়া যেত না (1.26:1)।
 
 ## নিষিদ্ধ সবুজ (আর ব্যবহার করা যাবে না)
 

@@ -202,7 +202,13 @@ pub fn set_font(hwnd: HWND, font: HFONT) {
 /// in 96-DPI pixels; it is scaled to the current DPI here (`sx`), so
 /// call sites stay in the 100% layout.
 pub fn make_font(bold: bool, height: i32) -> HFONT {
-    let name = wide("Segoe UI");
+    make_font_family(bold, height, "Segoe UI")
+}
+
+/// Same as [`make_font`] but with an explicit face name, for the two
+/// faces Segoe UI does not cover: symbol glyphs and monospace text.
+pub fn make_font_family(bold: bool, height: i32, family: &str) -> HFONT {
+    let name = wide(family);
     unsafe {
         CreateFontW(
             sx(height),
@@ -228,6 +234,20 @@ pub fn delete_font(font: HFONT) {
     unsafe {
         let _ = DeleteObject(font);
     }
+}
+
+/// Segoe UI Symbol — for icon-row glyphs (`◐` `ⓘ` `⚙` `↻` `💾`) and the
+/// warning/question glyphs in dialogs. Segoe UI lacks these code points
+/// (it would fall back to a colour-emoji face), so the glyph controls
+/// must not use the body font.
+pub fn make_font_symbol(bold: bool, height: i32) -> HFONT {
+    make_font_family(bold, height, "Segoe UI Symbol")
+}
+
+/// Consolas — for hash values and the log, which Figma sets in
+/// monospace (fixed-width hex/log lines stay aligned).
+pub fn make_font_mono(bold: bool, height: i32) -> HFONT {
+    make_font_family(bold, height, "Consolas")
 }
 
 /// Copy text to the clipboard (checksum dialog "Copy" buttons).

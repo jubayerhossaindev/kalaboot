@@ -1250,6 +1250,14 @@ mod win32_impl {
         uid_subclass: usize,
         dw_ref_data: usize,
     ) -> LRESULT {
+        // Light mode: the dark treatment must not paint — pass through
+        // to the default procedure so the theme-aware WM_CTLCOLOR*
+        // handler in app.rs (and standard themed control painting)
+        // runs instead. WM_NCDESTROY still runs: it frees the
+        // subclass data.
+        if msg != WM_NCDESTROY && !is_dark_mode_enabled() {
+            return DefSubclassProc(hwnd, msg, wparam, lparam);
+        }
         let data = &mut *(dw_ref_data as *mut ThemeData);
         match msg {
             WM_NCDESTROY => {
@@ -1456,6 +1464,11 @@ mod win32_impl {
         uid_subclass: usize,
         dw_ref_data: usize,
     ) -> LRESULT {
+        // Light mode: pass through (see button_subclass) — the dark
+        // groupbox paint must not run while the window is white.
+        if msg != WM_NCDESTROY && !is_dark_mode_enabled() {
+            return DefSubclassProc(hwnd, msg, wparam, lparam);
+        }
         let data = &mut *(dw_ref_data as *mut ThemeData);
         match msg {
             WM_NCDESTROY => {
@@ -1630,6 +1643,12 @@ mod win32_impl {
         uid_subclass: usize,
         _dw_ref_data: usize,
     ) -> LRESULT {
+        // Light mode: pass through (see button_subclass) — the dark
+        // toolbar/trackbar custom draw must not run while the window
+        // is white.
+        if msg != WM_NCDESTROY && !is_dark_mode_enabled() {
+            return DefSubclassProc(hwnd, msg, wparam, lparam);
+        }
         if msg == WM_NCDESTROY {
             let _ = RemoveWindowSubclass(hwnd, Some(window_notify_subclass), uid_subclass);
         } else if msg == WM_NOTIFY {
@@ -1796,6 +1815,11 @@ mod win32_impl {
         uid_subclass: usize,
         dw_ref_data: usize,
     ) -> LRESULT {
+        // Light mode: pass through (see button_subclass) — the dark
+        // status-bar paint must not run while the window is white.
+        if msg != WM_NCDESTROY && !is_dark_mode_enabled() {
+            return DefSubclassProc(hwnd, msg, wparam, lparam);
+        }
         let data = &mut *(dw_ref_data as *mut StatusBarData);
         match msg {
             WM_NCDESTROY => {
@@ -1936,6 +1960,11 @@ mod win32_impl {
         uid_subclass: usize,
         dw_ref_data: usize,
     ) -> LRESULT {
+        // Light mode: pass through (see button_subclass) — the dark
+        // progress-bar paint must not run while the window is white.
+        if msg != WM_NCDESTROY && !is_dark_mode_enabled() {
+            return DefSubclassProc(hwnd, msg, wparam, lparam);
+        }
         let data = &mut *(dw_ref_data as *mut ThemeData);
         match msg {
             WM_NCDESTROY => {
@@ -2024,6 +2053,11 @@ mod win32_impl {
         uid_subclass: usize,
         dw_ref_data: usize,
     ) -> LRESULT {
+        // Light mode: pass through (see button_subclass) — the dark
+        // static-text paint must not run while the window is white.
+        if msg != WM_NCDESTROY && !is_dark_mode_enabled() {
+            return DefSubclassProc(hwnd, msg, wparam, lparam);
+        }
         let data = &mut *(dw_ref_data as *mut StaticTextData);
         match msg {
             WM_NCDESTROY => {
@@ -2167,6 +2201,12 @@ mod win32_impl {
         uid_subclass: usize,
         _dw_ref_data: usize,
     ) -> LRESULT {
+        // Light mode: pass through (see button_subclass) — the dark
+        // brushes must not answer WM_CTLCOLOR* while the window is
+        // white, or every label keeps a black bar behind it.
+        if msg != WM_NCDESTROY && !is_dark_mode_enabled() {
+            return DefSubclassProc(hwnd, msg, wparam, lparam);
+        }
         match msg {
             WM_NCDESTROY => {
                 let _ = RemoveWindowSubclass(hwnd, Some(window_ctl_color_subclass), uid_subclass);
@@ -2305,6 +2345,25 @@ mod win32_impl {
         }
     }
 
+    /// Mirror of `dark_mode_for_child_callback` for the light branch:
+    /// strip every per-child dark theme (`DarkMode_Explorer` on
+    /// buttons, `DarkMode_CFD` on combos/edits) so the controls paint
+    /// with the standard light theme. Without this the main window
+    /// turns white while its combos stay dark and its labels keep
+    /// black bars — an unreadable White mode (video bug).
+    unsafe extern "system" fn light_mode_for_child_callback(hwnd: HWND, _lparam: LPARAM) -> BOOL {
+        let _ = set_window_theme_dark(hwnd, false);
+        BOOL(1)
+    }
+
+    /// Enumerate the children of `parent` and strip their dark window
+    /// themes (see `light_mode_for_child_callback`).
+    pub fn set_light_mode_for_child(parent: HWND) {
+        unsafe {
+            let _ = EnumChildWindows(parent, Some(light_mode_for_child_callback), LPARAM(0));
+        }
+    }
+
     /// Rufus `SetDarkModeForDlg` (inline in `darkmode.h`): dark title bar
     /// and `WM_CTLCOLOR*` subclassing for a dialog. The title bar goes
     /// through the `crate::dwm` entry point, like the rest of the app.
@@ -2359,6 +2418,12 @@ mod win32_impl {
             restore_window_icon(hwnd);
             let _ = crate::dwm::win::set_dark_title_bar(hwnd, false);
             let _ = set_window_theme_dark(hwnd, false);
+            // Strip the per-child dark themes too: without this the
+            // combos stay dark and the labels keep black bars while
+            // the window background turns white (unreadable White
+            // mode). The dark subclass procs stay installed but pass
+            // through while dark mode is off (see their gates).
+            set_light_mode_for_child(hwnd);
         }
     }
 }

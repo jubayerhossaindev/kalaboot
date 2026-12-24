@@ -70,6 +70,47 @@ impl Status {
     }
 }
 
+/// Progress-bar `(fraction, text)` for a status plus the live verify
+/// percent. `Status::VerifyingIso` carries no percent of its own, and
+/// `Status::bar_fraction` returns a static 0.0 for it — so while an
+/// ISO hash runs the bar would sit empty forever and the verify line
+/// would show no `%` at all (video bug: "Verifying SHA-256…" stuck at
+/// 0% for 60+ s). The caller passes `state.percent`, which the
+/// `WM_APP_VERIFY_PROGRESS` handler updates per chunk.
+pub fn progress_bar_view(status: &Status, percent: f32) -> (f32, String) {
+    if *status == Status::VerifyingIso {
+        (
+            (percent / 100.0).clamp(0.0, 1.0),
+            format!("Verifying SHA-256… {percent:.1}%"),
+        )
+    } else {
+        (status.bar_fraction(), status.bar_text())
+    }
+}
+
+/// Verify line under the format options while the ISO hash runs:
+/// `SHA-256: Verifying… 42.5% • 128 MB/s • ETA 00:00:23`.
+/// Before the first progress report (`percent <= 0.0`) the plain
+/// `SHA-256: Verifying…` is shown, so the line never shows a bogus
+/// `0.0% • 0 B/s`; while the ETA is still unknown (`None`) it is
+/// left out instead of showing `00:00:00`.
+pub fn verify_line(percent: f32, bytes_per_sec: f64, eta_secs: Option<u64>) -> String {
+    if percent <= 0.0 {
+        return "SHA-256: Verifying…".to_string();
+    }
+    match eta_secs {
+        Some(eta) => format!(
+            "SHA-256: Verifying… {percent:.1}% • {} • ETA {}",
+            format_speed(bytes_per_sec),
+            format_eta(eta)
+        ),
+        None => format!(
+            "SHA-256: Verifying… {percent:.1}% • {}",
+            format_speed(bytes_per_sec)
+        ),
+    }
+}
+
 /// The six Windows User Experience (LabConfig / OOBE) bypass options.
 /// All are opt-in and warned. Rufus `wue.c` behaviour, KalaBoot's own
 /// Rust implementation. CPU POPCNT/SSE4.2 (Windows 11 24H2+) can NOT be
@@ -816,6 +857,34 @@ mod tests {
             "Copying ISO files: 86.0%"
         );
         assert!((Status::Writing { percent: 86.0 }.bar_fraction() - 0.86).abs() < 0.001);
+    }
+
+    #[test]
+    fn verify_progress_bar_fills_with_live_percent() {
+        // The video bug: VerifyingIso's bar sat at 0.0 forever.
+        let (fraction, text) = progress_bar_view(&Status::VerifyingIso, 42.5);
+        assert!((fraction - 0.425).abs() < 0.001);
+        assert_eq!(text, "Verifying SHA-256… 42.5%");
+        // Other statuses are untouched.
+        let (fraction, text) = progress_bar_view(&Status::Ready, 42.5);
+        assert!((fraction - 1.0).abs() < 0.001);
+        assert_eq!(text, "READY");
+        let (fraction, text) = progress_bar_view(&Status::Writing { percent: 86.0 }, 42.5);
+        assert!((fraction - 0.86).abs() < 0.001);
+        assert_eq!(text, "Copying ISO files: 86.0%");
+    }
+
+    #[test]
+    fn verify_line_shows_percent_speed_eta() {
+        assert_eq!(verify_line(0.0, 0.0, None), "SHA-256: Verifying…");
+        assert_eq!(
+            verify_line(42.5, 128_000_000.0, Some(23)),
+            "SHA-256: Verifying… 42.5% • 128 MB/s • ETA 00:00:23"
+        );
+        assert_eq!(
+            verify_line(42.5, 128_000_000.0, None),
+            "SHA-256: Verifying… 42.5% • 128 MB/s"
+        );
     }
 
     #[test]

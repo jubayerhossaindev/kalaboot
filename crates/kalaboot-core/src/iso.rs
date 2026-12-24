@@ -8,7 +8,6 @@
 //! stripped, which covers the Windows/Linux images KalaBoot v1.0 targets.
 
 use crate::error::KalabootError;
-use crate::hash::sha256_file;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -29,7 +28,13 @@ pub struct IsoInfo {
     pub path: PathBuf,
     /// File size in bytes.
     pub size_bytes: u64,
-    /// SHA-256 hex digest of the whole file.
+    /// SHA-256 hex digest of the whole file — empty from `analyse_iso`
+    /// by contract. The digest is computed once, with progress, by the
+    /// verify pass (`checksums_file`, started from
+    /// `WM_APP_ISO_ANALYSED`); analysing must stay a fast metadata pass
+    /// (PVD + El Torito + directory walk) so the UI gets the volume
+    /// label and boot flags immediately instead of waiting minutes for
+    /// a full-file hash with no feedback.
     pub sha256: String,
     /// `true` when the image looks like a Windows installer
     /// (`sources/install.wim|esd` or root `setup.exe` present).
@@ -131,12 +136,16 @@ pub fn analyse_iso(path: &Path) -> Result<IsoInfo, KalabootError> {
         uefi_bootable = true;
     }
 
-    let sha256 = sha256_file(path, &mut |_, _| {})?;
-
+    // No full-file hash here: hashing a 5–7 GB ISO takes minutes on a
+    // slow drive, and this function runs before the UI may show the
+    // volume label or start the verify worker — the user would see
+    // "Verifying SHA-256…" at 0% with no progress at all. The verify
+    // pass (`checksums_file`) computes SHA-256 (plus MD5/SHA-1/SHA-512)
+    // in one streaming pass, with progress.
     Ok(IsoInfo {
         path: path.to_path_buf(),
         size_bytes,
-        sha256,
+        sha256: String::new(),
         is_windows: has_setup_exe || has_install_wim,
         is_uefi_bootable: uefi_bootable,
         is_bios_bootable: bios_bootable,
@@ -513,10 +522,13 @@ mod tests {
         );
         assert!(info.is_bios_bootable, "El Torito x86 boot entry");
         assert!(info.is_uefi_bootable, "efi/boot/bootx64.efi present");
-        assert_eq!(info.sha256.len(), 64);
-        // sha256 agrees with the standalone hasher.
-        let direct = sha256_file(&path, &mut |_, _| {}).unwrap();
-        assert_eq!(info.sha256, direct);
+        // analyse_iso is a fast metadata pass: it must NOT hash the
+        // whole file (the verify pass does that, with progress), so
+        // the digest field stays empty here by contract.
+        assert!(
+            info.sha256.is_empty(),
+            "analyse_iso must not hash the file — the verify pass computes SHA-256"
+        );
     }
 
     #[test]

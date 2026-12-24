@@ -26,14 +26,15 @@ use kalaboot_core::{
     IsoModeOptions, Progress, WueOptions as CoreWueOptions,
 };
 use windows::Win32::Foundation::{
-    GetLastError, BOOL, COLORREF, FALSE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, TRUE, WPARAM,
+    GetLastError, BOOL, COLORREF, FALSE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, SIZE, TRUE, WPARAM,
 };
 use windows::Win32::Globalization::GetUserDefaultLCID;
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawFocusRect, DrawTextW,
-    Ellipse, EndPaint, FillRect, InvalidateRect, LineTo, MoveToEx, Polygon, SelectObject,
-    SetBkMode, SetTextColor, DT_CENTER, DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT, PAINTSTRUCT,
-    PS_SOLID, TRANSPARENT,
+    Ellipse, EndPaint, FillRect, GetStockObject, GetTextExtentPoint32W, IntersectClipRect,
+    InvalidateRect, LineTo, MoveToEx, Polygon, Rectangle, RestoreDC, SaveDC, SelectObject,
+    SetBkMode, SetTextColor, DT_CENTER, DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT,
+    HOLLOW_BRUSH, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
 };
 use windows::Win32::System::Registry::{
     RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
@@ -65,28 +66,28 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::darkmode_ext;
 use crate::dialogs::{show_checksum, show_settings, show_warning, show_wue, warn_box};
 use crate::dialogs_ext::{
-    set_taskbar_state, speed_test_progress_text, start_boot_check, start_fido_download,
-    start_speed_test, take_boot_check_outcome, take_download_outcome, take_download_progress,
-    take_fido_outcome, take_fido_progress, take_speed_test_done, take_speed_test_progress,
-    take_update_outcome, taskbar_state_for_download, BootCheck, BootCheckInput, BootCheckOutcome,
-    BootType, DownloadOutcome,
+    create_tooltip, set_taskbar_state, speed_test_progress_text, start_boot_check,
+    start_fido_download, start_speed_test, take_boot_check_outcome, take_download_outcome,
+    take_download_progress, take_fido_outcome, take_fido_progress, take_speed_test_done,
+    take_speed_test_progress, take_update_outcome, taskbar_state_for_download, BootCheck,
+    BootCheckInput, BootCheckOutcome, BootType, DownloadOutcome, TooltipSpec,
 };
 use crate::i18n::{t, t1, t2, Lang};
 use crate::locales::LocaleSession;
 use crate::state::{
-    format_size_gb, join_workers_timeout, status_line_lang, AppState, Checksums, ClusterSize,
-    DiskView, FileSystem, PartitionScheme, Status, StatusLineInput, TargetSystem, WorkerKind,
-    WorkerRegistry, WriteMode,
+    format_size_gb, join_workers_timeout, progress_bar_view, status_line_lang, verify_line,
+    AppState, Checksums, ClusterSize, DiskView, FileSystem, PartitionScheme, Status,
+    StatusLineInput, TargetSystem, WorkerKind, WorkerRegistry, WriteMode,
 };
 use crate::theme::{
     colorref, Theme, ThemeMode, KB_DANGER, KB_DISABLED, KB_GREEN, KB_GREEN_PRESSED, KB_ON_GREEN,
-    VERSION,
+    KB_VERIFY_ERR_DARK, KB_VERIFY_OK_DARK, VERSION,
 };
 use crate::uia::{self, UiaControlKind};
 use crate::winutil::{
-    checkbox_checked, combo_add, combo_get, combo_set, ctl, delete_font, get_text, hinstance,
-    make_font, pcw, set_checkbox, set_text, sx, wide, ST_BORDER, ST_LEFT, ST_RIGHT, ST_TABSTOP,
-    ST_VSCROLL,
+    checkbox_checked, combo_add, combo_get, combo_set, ctl, delete_font, dpi_scale, get_text,
+    hinstance, make_font, make_font_mono, make_font_symbol, pcw, set_checkbox, set_text, sx, wide,
+    ST_BORDER, ST_LEFT, ST_RIGHT, ST_TABSTOP, ST_VSCROLL,
 };
 use crate::wue_ext;
 
@@ -133,6 +134,8 @@ const ID_FOOTER: u32 = 127;
 const ID_TITLE: u32 = 128;
 const ID_SUBTITLE: u32 = 129;
 const ID_VERSION: u32 = 130;
+const ID_SECTION_DRIVE: u32 = 133;
+const ID_SECTION_FORMAT: u32 = 134;
 
 const WM_APP_PROGRESS: u32 = WM_APP + 1;
 const WM_APP_VERIFY_PROGRESS: u32 = WM_APP + 2;
@@ -161,12 +164,14 @@ const PBM_GETPOS: u32 = 1032;
 const TIMER_ID: usize = 1;
 // Main window (outer) size — Rufus `IDD_DIALOG` 232×326 DLU, dialog
 // font Segoe UI Symbol 9pt (base unit X=7, Y=15 @96 DPI: px =
-// DLU_x × 7/4, py = DLU_y × 15/8), so the client is 406×611 px
-// @100% and the outer frame is ≈ 422×650. The 665 px shown client
-// below is Rufus 611 + the 54 px danger slot (hidden by default);
-// `layout_dynamic` collapses it back to 611 (outer 650).
+// DLU_x × 7/4, py = DLU_y × 15/8), so the Rufus client is 406×611 px
+// @100%. KalaBoot adds its own 44 px crow header above the Rufus
+// body, two 23 px section headers inside it (+51 px total), and the
+// icon row + log + status + footer below the buttons, so the client
+// is 406×714 px @100% (406×660 with the 54 px danger slot hidden);
+// `layout_dynamic` collapses the danger slot back to 660 (outer 699).
 const WIN_W: i32 = 422;
-const WIN_H: i32 = 704;
+const WIN_H: i32 = 753;
 
 // ---------------------------------------------------------------------------
 // Shared state
@@ -215,6 +220,10 @@ struct App {
     font_bold: HFONT,
     font_title: HFONT,
     font_subtitle: HFONT,
+    /// Segoe UI Symbol 12 px — icon-row glyphs only.
+    font_symbol: HFONT,
+    /// Consolas 12 px — the log edit only.
+    font_mono: HFONT,
     bg_brush: HBRUSH,
     field_brush: HBRUSH,
     danger_brush: HBRUSH,
@@ -235,6 +244,10 @@ struct App {
     /// Accumulated log lines, for the Save Log button (FR-20).
     log_lines: Vec<String>,
     started: Instant,
+    /// The "Administrator required" startup warning has already been
+    /// shown once this session — it must not pop up again (e.g. after
+    /// the window is recreated), one session = one warning.
+    admin_warning_shown: bool,
     danger_visible: bool,
     adv_drive_open: bool,
     adv_format_open: bool,
@@ -271,6 +284,8 @@ impl App {
             font_bold: HFONT::default(),
             font_title: HFONT::default(),
             font_subtitle: HFONT::default(),
+            font_symbol: HFONT::default(),
+            font_mono: HFONT::default(),
             bg_brush: HBRUSH::default(),
             field_brush: HBRUSH::default(),
             danger_brush: HBRUSH::default(),
@@ -279,6 +294,7 @@ impl App {
             iso_analysis_seq: 0,
             log_lines: Vec::new(),
             started: Instant::now(),
+            admin_warning_shown: false,
             danger_visible: false,
             adv_drive_open: false,
             adv_format_open: true,
@@ -349,22 +365,26 @@ struct ProgressView {
     /// Track colour, taken from the resolved theme (`Theme::track`) —
     /// the paint code must not hard-code the track hex again.
     track: u32,
+    /// Border colour, taken from the resolved theme (`Theme::border`).
+    border: u32,
 }
 static PROGRESS_VIEW: LazyLock<Mutex<ProgressView>> = LazyLock::new(|| {
     Mutex::new(ProgressView {
         fraction: 1.0,
         text: "READY".to_string(),
         dark: true,
-        track: 0x1C_1C_1E,
+        track: 0x00_00_00,
+        border: 0x6E_6E_73,
     })
 });
 
-fn set_progress_view(fraction: f32, text: String, dark: bool, track: u32) {
+fn set_progress_view(fraction: f32, text: String, dark: bool, track: u32, border: u32) {
     if let Ok(mut v) = PROGRESS_VIEW.lock() {
         v.fraction = fraction.clamp(0.0, 1.0);
         v.text = text;
         v.dark = dark;
         v.track = track;
+        v.border = border;
     }
 }
 
@@ -575,6 +595,11 @@ struct VerifyDoneMsg {
 struct VerifyProgressMsg {
     done: u64,
     total: u64,
+    /// Live hash speed (bytes/s) and ETA (seconds), computed on the
+    /// worker thread from the elapsed time — the verify line shows
+    /// `% • MB/s • ETA`, Rufus-style.
+    bytes_per_sec: f64,
+    eta_secs: u64,
     /// Generation at spawn time (see `IsoAnalysedMsg::seq`).
     seq: u64,
 }
@@ -645,11 +670,29 @@ fn start_verify(hwnd: HWND, path: PathBuf) {
     let seq = app_lock().iso_analysis_seq;
     let handle = std::thread::spawn(move || {
         let hwnd = hwnd_from_addr(hwnd_addr);
+        let started = Instant::now();
         let result = checksums_file(&path, &mut |done, total| {
+            let elapsed = started.elapsed().as_secs_f64();
+            let bytes_per_sec = if elapsed > 0.0 {
+                done as f64 / elapsed
+            } else {
+                0.0
+            };
+            let eta_secs = if bytes_per_sec > 0.0 && total > done {
+                ((total - done) as f64 / bytes_per_sec) as u64
+            } else {
+                0
+            };
             post(
                 hwnd,
                 WM_APP_VERIFY_PROGRESS,
-                VerifyProgressMsg { done, total, seq },
+                VerifyProgressMsg {
+                    done,
+                    total,
+                    bytes_per_sec,
+                    eta_secs,
+                    seq,
+                },
             );
         })
         .map_err(|e| format!("{e:?}"));
@@ -1365,12 +1408,12 @@ fn layout_dynamic() {
             SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOMOVE,
         );
     };
-    move_to(hd.progress, 508 + shift);
-    move_to(hd.start, 550 + shift);
-    move_to(hd.cancel, 550 + shift);
-    move_to(hd.log, 599 + shift);
-    move_to(hd.status_line, 629 + shift);
-    move_to(hd.footer, 645 + shift);
+    move_to(hd.progress, 559 + shift);
+    move_to(hd.start, 599 + shift);
+    move_to(hd.cancel, 599 + shift);
+    move_to(hd.log, 648 + shift);
+    move_to(hd.status_line, 678 + shift);
+    move_to(hd.footer, 694 + shift);
     // The icon row moves too — all six buttons, including save-log
     // and speed-test (they were missing here, so they stayed behind
     // when the window collapsed).
@@ -1383,7 +1426,7 @@ fn layout_dynamic() {
         ID_SPEED_TEST,
     ] {
         if let Ok(btn) = unsafe { GetDlgItem(g.hwnd, id as i32) } {
-            move_to(btn, 573 + shift);
+            move_to(btn, 622 + shift);
         }
     }
     unsafe {
@@ -1431,6 +1474,7 @@ fn update_ui() {
             s.elapsed_secs,
             g.theme.dark,
             g.theme.track,
+            g.theme.border,
             g.danger_visible,
             g.hwnd,
         )
@@ -1461,6 +1505,7 @@ fn update_ui() {
         elapsed_secs,
         dark,
         track,
+        border,
         danger_was_visible,
         hwnd,
     ) = snapshot;
@@ -1522,7 +1567,7 @@ fn update_ui() {
     set_text(hd_danger, t(ui_lang(), "danger_blocked"));
     // Verify line.
     let verify_text = match (&status, iso_verified) {
-        (Status::VerifyingIso, _) => "SHA-256: Verifying…".to_string(),
+        (Status::VerifyingIso, _) => verify_line(percent, bytes_per_sec, eta_secs),
         (Status::VerifyFailed(e), _) => format!("SHA-256: FAILED — {e}"),
         (_, true) => format!(
             "SHA-256: PASS ✓  {}",
@@ -1627,11 +1672,14 @@ fn update_ui() {
     unsafe {
         let _ = EnableWindow(hd_bad_passes, BOOL::from(bad_blocks));
     }
-    // Progress bar + bottom status line.
-    set_progress_view(status.bar_fraction(), status.bar_text(), dark, track);
+    // Progress bar + bottom status line. While an ISO hash runs the
+    // bar fills with the live verify percent (a static 0.0 would leave
+    // it empty for the whole hash — the video bug).
+    let (bar_fraction, bar_text) = progress_bar_view(&status, percent);
+    set_progress_view(bar_fraction, bar_text.clone(), dark, track, border);
     // Keep the progress control's accessible name in sync with what it
     // paints: screen readers announce the window text (MSAA accName).
-    set_text(hd_progress, &status.bar_text());
+    set_text(hd_progress, &bar_text);
     unsafe {
         let _ = InvalidateRect(hd_progress, None, TRUE);
     }
@@ -1669,7 +1717,7 @@ fn update_ui() {
 /// `App`, or the UI deadlocks before it ever appears.
 fn create_controls(
     hwnd: HWND,
-    fonts: (HFONT, HFONT, HFONT, HFONT),
+    fonts: (HFONT, HFONT, HFONT, HFONT, HFONT, HFONT),
     lang: Lang,
     locale: &LocaleSession,
 ) -> Handles {
@@ -1681,16 +1729,21 @@ fn create_controls(
     let font_bold = fonts.1;
     let font_title = fonts.2;
     let font_subtitle = fonts.3;
+    let font_symbol = fonts.4;
+    let font_mono = fonts.5;
     // Rufus `IDD_DIALOG` geometry (see docs/rufus-original-sizes.md):
     // dialog font Segoe UI Symbol 9pt → base unit X=7, Y=15 @96 DPI,
-    // px = DLU_x × 7/4, py = DLU_y × 15/8. Client 406×611 px @100%.
-    // Margins 14 px, label→field gap 2 px, field→label gap 6 px,
-    // checkbox pitch 19 px, half-column width 168 px, right column
-    // x=224 (gap 42 px). KalaBoot keeps its own 44 px crow header
-    // above the Rufus body, the full-width Device/Image combos and
-    // the icon row + log + status + footer below the buttons; the
-    // danger slot (48 px + 6 px gap) is hidden by default and
-    // `layout_dynamic` collapses it.
+    // px = DLU_x × 7/4, py = DLU_y × 15/8. Client 406×714 px @100%
+    // (406×660 with the danger slot collapsed). Margins 14 px,
+    // label→field gap 2 px, field→label gap 6 px, checkbox pitch
+    // 19 px, half-column width 168 px, right column x=224 (gap
+    // 42 px). KalaBoot keeps its own 44 px crow header above the
+    // Rufus body, the full-width Device/Image combos and the icon
+    // row + log + status + footer below the buttons; the danger
+    // slot (48 px + 6 px gap) is hidden by default and
+    // `layout_dynamic` collapses it. Two section headers
+    // ("Drive Properties" / "Format Options", 23 px rows, Figma +
+    // Rufus) push the body down 51 px from the Rufus base.
     let m = 14;
     let w = 378;
 
@@ -1723,12 +1776,28 @@ fn create_controls(
         font,
     );
 
+    // Section header "Drive Properties" (Figma + Rufus `IDD_DIALOG`):
+    // bold label on the left, divider line to its right (painted in
+    // WM_PAINT). 23 px row; everything below shifts down 24 px.
+    ctl(
+        "STATIC",
+        t(lang, "section_drive_properties"),
+        ST_LEFT,
+        m,
+        48,
+        378,
+        23,
+        hwnd,
+        ID_SECTION_DRIVE,
+        font_bold,
+    );
+
     ctl(
         "STATIC",
         &locale.text("device"),
         ST_LEFT,
         m,
-        52,
+        76,
         168,
         15,
         hwnd,
@@ -1740,7 +1809,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        69,
+        93,
         w,
         140,
         hwnd,
@@ -1754,7 +1823,7 @@ fn create_controls(
         &locale.text("boot_selection"),
         ST_LEFT,
         m,
-        94,
+        118,
         168,
         15,
         hwnd,
@@ -1766,7 +1835,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        111,
+        135,
         259,
         140,
         hwnd,
@@ -1780,7 +1849,7 @@ fn create_controls(
         t(lang, "select"),
         BS_PUSHBUTTON | ST_TABSTOP,
         315,
-        111,
+        135,
         79,
         19,
         hwnd,
@@ -1794,7 +1863,7 @@ fn create_controls(
         t(lang, "image_option"),
         ST_LEFT,
         m,
-        136,
+        160,
         168,
         15,
         hwnd,
@@ -1806,7 +1875,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        153,
+        177,
         w,
         140,
         hwnd,
@@ -1823,7 +1892,7 @@ fn create_controls(
         &locale.text("partition_scheme"),
         ST_LEFT,
         m,
-        178,
+        202,
         168,
         15,
         hwnd,
@@ -1835,7 +1904,7 @@ fn create_controls(
         &locale.text("target_system"),
         ST_LEFT,
         224,
-        178,
+        202,
         168,
         15,
         hwnd,
@@ -1847,7 +1916,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        195,
+        219,
         168,
         140,
         hwnd,
@@ -1862,7 +1931,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         224,
-        195,
+        219,
         168,
         140,
         hwnd,
@@ -1880,7 +1949,7 @@ fn create_controls(
         t(lang, "show_adv_drive"),
         BS_FLAT | ST_TABSTOP,
         m,
-        220,
+        244,
         300,
         19,
         hwnd,
@@ -1892,7 +1961,7 @@ fn create_controls(
         "",
         ST_LEFT,
         m,
-        241,
+        265,
         w,
         15,
         hwnd,
@@ -1904,12 +1973,28 @@ fn create_controls(
     }
     crate::startup::startup_log("create_controls: adv drive done");
 
+    // Section header "Format Options": 23 px row at y=285 (5 px below
+    // the advanced-drive info line); Volume label and everything
+    // below shift down another 27 px (total +51 from the Rufus base).
+    ctl(
+        "STATIC",
+        t(lang, "section_format_options"),
+        ST_LEFT,
+        m,
+        285,
+        378,
+        23,
+        hwnd,
+        ID_SECTION_FORMAT,
+        font_bold,
+    );
+
     ctl(
         "STATIC",
         &locale.text("volume_label"),
         ST_LEFT,
         m,
-        262,
+        313,
         168,
         15,
         hwnd,
@@ -1921,7 +2006,7 @@ fn create_controls(
         "WINDOWS11_23H2",
         ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ST_TABSTOP,
         m,
-        279,
+        330,
         w,
         19,
         hwnd,
@@ -1935,7 +2020,7 @@ fn create_controls(
         &locale.text("file_system"),
         ST_LEFT,
         m,
-        308,
+        359,
         168,
         15,
         hwnd,
@@ -1947,7 +2032,7 @@ fn create_controls(
         &locale.text("cluster_size"),
         ST_LEFT,
         224,
-        308,
+        359,
         168,
         15,
         hwnd,
@@ -1959,7 +2044,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        325,
+        376,
         168,
         140,
         hwnd,
@@ -1975,7 +2060,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         224,
-        325,
+        376,
         168,
         140,
         hwnd,
@@ -2002,7 +2087,7 @@ fn create_controls(
         t(lang, "hide_adv_format"),
         BS_FLAT | ST_TABSTOP,
         m,
-        350,
+        401,
         320,
         19,
         hwnd,
@@ -2014,7 +2099,7 @@ fn create_controls(
         t(lang, "quick_format"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
         m,
-        375,
+        426,
         w,
         19,
         hwnd,
@@ -2027,7 +2112,7 @@ fn create_controls(
         t(lang, "extended_label"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
         m,
-        394,
+        445,
         w,
         19,
         hwnd,
@@ -2040,7 +2125,7 @@ fn create_controls(
         t(lang, "bad_blocks"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
         m,
-        413,
+        464,
         196,
         19,
         hwnd,
@@ -2052,7 +2137,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         224,
-        413,
+        464,
         168,
         140,
         hwnd,
@@ -2073,7 +2158,7 @@ fn create_controls(
         t(lang, "verify_select"),
         ST_LEFT,
         m,
-        438,
+        489,
         w,
         14,
         hwnd,
@@ -2081,7 +2166,7 @@ fn create_controls(
         font,
     );
     let danger = ctl(
-        "STATIC", "", ST_LEFT, m, 454, w, 48, hwnd, ID_DANGER, font_bold,
+        "STATIC", "", ST_LEFT, m, 505, w, 48, hwnd, ID_DANGER, font_bold,
     );
     unsafe {
         let _ = ShowWindow(danger, SW_HIDE);
@@ -2089,14 +2174,15 @@ fn create_controls(
     crate::startup::startup_log("create_controls: verify/danger done");
 
     crate::startup::startup_log("create_controls: before progress bar");
-    let progress = create_progress(hwnd, m, 508, w, 19);
+    // Rufus READY bar is 17 px tall; the 19 px bar was 2 px too tall.
+    let progress = create_progress(hwnd, m, 559, w, 17);
     crate::startup::startup_log("create_controls: progress bar created");
     let start = ctl(
         "BUTTON",
         t(lang, "start"),
         BS_OWNERDRAW | ST_TABSTOP,
         217,
-        550,
+        599,
         79,
         19,
         hwnd,
@@ -2108,7 +2194,7 @@ fn create_controls(
         t(lang, "cancel"),
         BS_OWNERDRAW | ST_TABSTOP,
         312,
-        550,
+        599,
         79,
         19,
         hwnd,
@@ -2117,72 +2203,74 @@ fn create_controls(
     );
 
     // Icon row: theme, checksum/info, settings, refresh, save log.
+    // Glyph buttons use the Segoe UI Symbol font — Segoe UI lacks
+    // these code points (it would fall back to a colour-emoji face).
     ctl(
         "BUTTON",
         "◐",
         BS_PUSHBUTTON | ST_TABSTOP,
         m,
-        573,
+        622,
         24,
         24,
         hwnd,
         ID_THEME_BTN,
-        font,
+        font_symbol,
     );
     ctl(
         "BUTTON",
-        "i",
+        "ⓘ",
         BS_PUSHBUTTON | ST_TABSTOP,
         46,
-        573,
+        622,
         24,
         24,
         hwnd,
         ID_INFO_BTN,
-        font,
+        font_symbol,
     );
     ctl(
         "BUTTON",
         "⚙",
         BS_PUSHBUTTON | ST_TABSTOP,
         78,
-        573,
+        622,
         24,
         24,
         hwnd,
         ID_SETTINGS_BTN,
-        font,
+        font_symbol,
     );
     ctl(
         "BUTTON",
         "↻",
         BS_PUSHBUTTON | ST_TABSTOP,
         110,
-        573,
+        622,
         24,
         24,
         hwnd,
         ID_REFRESH_BTN,
-        font,
+        font_symbol,
     );
     ctl(
         "BUTTON",
         "💾",
         BS_PUSHBUTTON | ST_TABSTOP,
         142,
-        573,
+        622,
         24,
         24,
         hwnd,
         ID_SAVE_LOG_BTN,
-        font,
+        font_symbol,
     );
     ctl(
         "BUTTON",
         GuiSpeedTestSpec::BUTTON_LABEL,
         BS_PUSHBUTTON | ST_TABSTOP,
         182,
-        573,
+        622,
         92,
         24,
         hwnd,
@@ -2195,19 +2283,19 @@ fn create_controls(
         "",
         ES_LEFT | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ST_BORDER | ST_VSCROLL | ST_TABSTOP,
         m,
-        599,
+        648,
         w,
         28,
         hwnd,
         ID_LOG,
-        font,
+        font_mono,
     );
     let status_line_ctl = ctl(
         "STATIC",
         "0 devices found • 00:00:00",
         ST_LEFT,
         m,
-        629,
+        678,
         w,
         14,
         hwnd,
@@ -2219,7 +2307,7 @@ fn create_controls(
         &format!("KalaBoot v{VERSION}  •  WCAG 2.2 AA  •  Gate: WCAG 2.2, APCA supplementary"),
         ST_LEFT,
         m,
-        645,
+        694,
         w,
         14,
         hwnd,
@@ -2334,15 +2422,19 @@ unsafe fn progress_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
                 FillRect(hdc, &fill, green);
                 let _ = DeleteObject(green);
             }
-            // Centred white text once the bar is mostly full, theme text
-            // while it is mostly empty (white on a light track is unreadable).
-            let text_colour = if view.fraction >= 0.5 || view.dark {
-                0xFF_FF_FF
-            } else {
-                0x11_11_11
-            };
-            SetTextColor(hdc, COLORREF(colorref(text_colour)));
-            SetBkMode(hdc, TRANSPARENT);
+            // 1 px border in the theme border colour (Figma: the track
+            // is a bordered field, not a bare rectangle).
+            let pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(view.border)));
+            let old_pen = SelectObject(hdc, pen);
+            let old_brush = SelectObject(hdc, GetStockObject(HOLLOW_BRUSH));
+            let _ = Rectangle(hdc, rect.left, rect.top, rect.right, rect.bottom);
+            SelectObject(hdc, old_brush);
+            SelectObject(hdc, old_pen);
+            let _ = DeleteObject(pen);
+            // Centred text, split at the fill boundary so it stays
+            // readable on both halves (Figma behaviour): white over
+            // the green fill, theme text over the unfilled track
+            // (white in dark mode — the track is black there).
             let font = CreateFontW(
                 sx(-12),
                 0,
@@ -2360,13 +2452,40 @@ unsafe fn progress_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
                 pcw(&wide("Segoe UI")),
             );
             let old = SelectObject(hdc, font);
-            let mut text = wide(&view.text);
-            DrawTextW(
-                hdc,
-                &mut text,
-                &mut rect,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-            );
+            SetBkMode(hdc, TRANSPARENT);
+            if fill_w > 0 {
+                let _ = SaveDC(hdc);
+                let _ =
+                    IntersectClipRect(hdc, rect.left, rect.top, rect.left + fill_w, rect.bottom);
+                SetTextColor(hdc, COLORREF(colorref(0xFF_FF_FF)));
+                let mut text = wide(&view.text);
+                let mut rc = rect;
+                DrawTextW(
+                    hdc,
+                    &mut text,
+                    &mut rc,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+                let _ = RestoreDC(hdc, -1);
+            }
+            if fill_w < rect.right - rect.left {
+                let _ = SaveDC(hdc);
+                let _ =
+                    IntersectClipRect(hdc, rect.left + fill_w, rect.top, rect.right, rect.bottom);
+                SetTextColor(
+                    hdc,
+                    COLORREF(colorref(if view.dark { 0xFF_FF_FF } else { 0x11_11_11 })),
+                );
+                let mut text = wide(&view.text);
+                let mut rc = rect;
+                DrawTextW(
+                    hdc,
+                    &mut text,
+                    &mut rc,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+                let _ = RestoreDC(hdc, -1);
+            }
             SelectObject(hdc, old);
             let _ = DeleteObject(font);
             let _ = EndPaint(hwnd, &ps);
@@ -2486,6 +2605,17 @@ fn init_accessibility(hwnd: HWND) {
     for (id, name) in icons {
         if let Ok(btn) = unsafe { GetDlgItem(hwnd, id as i32) } {
             let _ = uia::set_accessible_name_no_text(btn, name);
+            // Hover tooltip with the same text: the glyph alone does
+            // not say what the button does (the theme toggle was
+            // mistaken for a paint bug — the user had no way to know
+            // the ◐ button switches Dark/Light). The tooltip window
+            // is a child of the main window and lives as long as it
+            // does; the HWND needs no storing.
+            let spec = TooltipSpec {
+                message: name.to_string(),
+                duration_ms: -1,
+            };
+            let _ = create_tooltip(hwnd, btn, &spec, dpi_scale());
         }
     }
     // START / CANCEL are owner-drawn: their window text is the
@@ -2558,12 +2688,21 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 g.font_bold = make_font(true, -12);
                 g.font_title = make_font(true, -24);
                 g.font_subtitle = make_font(false, -14);
+                g.font_symbol = make_font_symbol(false, -12);
+                g.font_mono = make_font_mono(false, -12);
                 g.bg_brush = CreateSolidBrush(COLORREF(colorref(g.theme.bg)));
                 g.field_brush = CreateSolidBrush(COLORREF(colorref(g.theme.field)));
                 g.danger_brush = CreateSolidBrush(COLORREF(colorref(KB_DANGER)));
                 g.state.format.volume_label = "WINDOWS11_23H2".to_string();
                 (
-                    (g.font, g.font_bold, g.font_title, g.font_subtitle),
+                    (
+                        g.font,
+                        g.font_bold,
+                        g.font_title,
+                        g.font_subtitle,
+                        g.font_symbol,
+                        g.font_mono,
+                    ),
                     Lang::from_code(&g.language),
                     g.locale_session.clone(),
                 )
@@ -2654,13 +2793,32 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
-            let theme = app_lock().theme;
+            let (theme, lang, font_bold) = {
+                let g = app_lock();
+                (g.theme, Lang::from_code(&g.language), g.font_bold)
+            };
             draw_crow(hdc, theme);
             // Separator under the header.
             let pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(theme.border)));
             let old_pen = SelectObject(hdc, pen);
             let _ = MoveToEx(hdc, sx(14), sx(44), None);
             let _ = LineTo(hdc, sx(392), sx(44));
+            // Section-header dividers (Figma: label left, rule right):
+            // a line from 8 px past the end of the header text to the
+            // right margin, vertically centred in the 23 px header row.
+            let old_font = SelectObject(hdc, font_bold);
+            for (label, y) in [
+                (t(lang, "section_drive_properties"), 48),
+                (t(lang, "section_format_options"), 285),
+            ] {
+                let w = wide(label);
+                let mut size = SIZE::default();
+                if unsafe { GetTextExtentPoint32W(hdc, &w[..w.len() - 1], &mut size) }.as_bool() {
+                    let _ = MoveToEx(hdc, sx(14) + size.cx + sx(8), sx(y + 11), None);
+                    let _ = LineTo(hdc, sx(392), sx(y + 11));
+                }
+            }
+            SelectObject(hdc, old_font);
             SelectObject(hdc, old_pen);
             let _ = DeleteObject(pen);
             let _ = EndPaint(hwnd, &ps);
@@ -2684,14 +2842,43 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     Status::VerifyFailed(_) => (false, true),
                     _ => (false, false),
                 };
+                // Dark mode: plain green/red as text is 3.10:1 /
+                // 3.45:1 on black (WCAG normal-text FAIL) — use the
+                // light tints (11.04:1 / 8.67:1). Light mode keeps the
+                // plain tokens (both pass on white).
                 let colour = if ok {
-                    KB_GREEN
+                    if g.theme.dark {
+                        KB_VERIFY_OK_DARK
+                    } else {
+                        KB_GREEN
+                    }
                 } else if failed {
-                    KB_DANGER
+                    if g.theme.dark {
+                        KB_VERIFY_ERR_DARK
+                    } else {
+                        KB_DANGER
+                    }
                 } else {
                     g.theme.text
                 };
                 SetTextColor(hdc, COLORREF(colorref(colour)));
+                SetBkMode(hdc, TRANSPARENT);
+                return LRESULT(g.bg_brush.0 as isize);
+            }
+            // Secondary text (Figma `--muted`): subtitle, status line,
+            // footer, and the read-only log edit (read-only edits get
+            // WM_CTLCOLORSTATIC, not WM_CTLCOLOREDIT). The log sits on
+            // the field background like Figma's log area; the labels
+            // sit on the window background.
+            if ctl_hwnd == hd.log {
+                SetTextColor(hdc, COLORREF(colorref(g.theme.muted)));
+                SetBkMode(hdc, TRANSPARENT);
+                return LRESULT(g.field_brush.0 as isize);
+            }
+            let is_subtitle = msg == WM_CTLCOLORSTATIC
+                && unsafe { GetDlgItem(hwnd, ID_SUBTITLE as i32) } == Ok(ctl_hwnd);
+            if ctl_hwnd == hd.status_line || ctl_hwnd == hd.footer || is_subtitle {
+                SetTextColor(hdc, COLORREF(colorref(g.theme.muted)));
                 SetBkMode(hdc, TRANSPARENT);
                 return LRESULT(g.bg_brush.0 as isize);
             }
@@ -3123,13 +3310,21 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             };
             let mut g = app_lock();
             g.state.percent = pct;
+            g.state.bytes_per_sec = msg_box.bytes_per_sec;
+            // 0 means "not known yet" on the worker thread — store
+            // None so the verify line leaves the ETA out instead of
+            // showing 00:00:00.
+            g.state.eta_secs = if msg_box.eta_secs > 0 {
+                Some(msg_box.eta_secs)
+            } else {
+                None
+            };
             drop(g);
-            let g2 = app_lock();
-            let hd = g2.handles.as_ref().map(|h| h.verify);
-            drop(g2);
-            if let Some(h) = hd {
-                set_text(h, &format!("SHA-256: Verifying… {pct:.1}%"));
-            }
+            // update_ui repaints the verify line AND the progress bar
+            // from the live percent (state::progress_bar_view /
+            // state::verify_line), so the timer tick can no longer
+            // clobber the `%` back to a static "Verifying…".
+            update_ui();
             LRESULT(0)
         }
         WM_APP_VERIFY_DONE => {
@@ -3208,7 +3403,26 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                             g.state.format.volume_label = lbl;
                         }
                     }
+                    let applied = g.state.format.volume_label.clone();
+                    let pvd = info.volume_label.clone();
                     drop(g);
+                    // Proof for the next build: the detected PVD label
+                    // and the label actually applied go to kalaboot.log
+                    // (startup_log, next to the exe) and to the in-app
+                    // log, so a video can no longer leave "did the
+                    // label update?" unanswered.
+                    if pvd.is_empty() {
+                        crate::startup::startup_log(&format!(
+                            "ISO volume label: PVD empty, fell back to file stem -> '{applied}' ({})",
+                            path.display()
+                        ));
+                    } else {
+                        crate::startup::startup_log(&format!(
+                            "ISO volume label: PVD '{pvd}' -> '{applied}' ({})",
+                            path.display()
+                        ));
+                    }
+                    log_line(&format!("ISO volume label: '{applied}'"));
                     log_line(&t1(
                         ui_lang(),
                         "log_iso_analysed",
@@ -3308,13 +3522,24 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             // policy dialog appear OVER the visible main window
             // instead of blocking it from ever appearing.
             if !is_elevated() {
-                let lang = ui_lang();
-                log_line(t(lang, "log_not_admin"));
-                warn_box(
-                    hwnd,
-                    "KalaBoot — Administrator required",
-                    t(lang, "log_not_admin"),
-                );
+                // Once per session: set the flag under the lock BEFORE
+                // showing the modal box, so a second startup-check
+                // post can never show it again in this process.
+                let already_shown = {
+                    let mut g = app_lock();
+                    let shown = g.admin_warning_shown;
+                    g.admin_warning_shown = true;
+                    shown
+                };
+                if !already_shown {
+                    let lang = ui_lang();
+                    log_line(t(lang, "log_not_admin"));
+                    warn_box(
+                        hwnd,
+                        "KalaBoot — Administrator required",
+                        t(lang, "log_not_admin"),
+                    );
+                }
             }
             // Update + FIDO checks (Rufus `SetUpdateCheck` /
             // `SetFidoCheck`): first run asks the update policy,
@@ -3415,17 +3640,18 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             // handler, which also paints directly instead of calling
             // update_ui (update_ui would repaint the bar from Status
             // and erase the download progress).
-            let (dark, track, hd_progress, hd_status) = {
+            let (dark, track, border, hd_progress, hd_status) = {
                 let g = app_lock();
                 (
                     g.theme.dark,
                     g.theme.track,
+                    g.theme.border,
                     g.handles.as_ref().map(|h| h.progress),
                     g.handles.as_ref().map(|h| h.status_line),
                 )
             };
             if let (Some(hd_progress), Some(hd_status)) = (hd_progress, hd_status) {
-                set_progress_view(p.percent() / 100.0, text.clone(), dark, track);
+                set_progress_view(p.percent() / 100.0, text.clone(), dark, track, border);
                 set_text(hd_progress, &text);
                 unsafe {
                     let _ = InvalidateRect(hd_progress, None, TRUE);
@@ -3534,6 +3760,8 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 delete_font(g.font_bold);
                 delete_font(g.font_title);
                 delete_font(g.font_subtitle);
+                delete_font(g.font_symbol);
+                delete_font(g.font_mono);
             }
             unsafe {
                 let _ = KillTimer(hwnd, TIMER_ID);
@@ -3602,11 +3830,15 @@ fn apply_theme() {
     }
     g.theme = theme;
     let hwnd = g.hwnd;
+    // Same live-percent view as update_ui: toggling the theme mid-hash
+    // must not reset the bar to the static 0.0 for VerifyingIso.
+    let (bar_fraction, bar_text) = progress_bar_view(&g.state.status, g.state.percent);
     set_progress_view(
-        g.state.status.bar_fraction(),
-        g.state.status.bar_text(),
+        bar_fraction,
+        bar_text,
         theme.dark,
         theme.track,
+        theme.border,
     );
     drop(g);
     // Dark title bar + per-control dark theme (Rufus `InitDarkMode` /

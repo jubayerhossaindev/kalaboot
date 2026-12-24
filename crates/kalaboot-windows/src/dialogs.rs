@@ -40,7 +40,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_NCCREATE, WM_PAINT,
     WNDCLASSEXW, WS_CAPTION, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_VISIBLE,
 };
-use windows::Win32::UI::WindowsAndMessaging::{ES_AUTOHSCROLL, ES_LEFT, ES_READONLY};
+use windows::Win32::UI::WindowsAndMessaging::{
+    ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_READONLY,
+};
 
 use crate::darkmode_ext::{set_dark_mode_for_child, set_dark_mode_for_dlg};
 use crate::dialogs_ext::{
@@ -53,8 +55,9 @@ use crate::state::{DiskView, WueOptions};
 use crate::theme::{colorref, Theme, ThemeMode, KB_DANGER, KB_WARNING, VERSION};
 use crate::uia::{build_language_menu_entries, show_language_menu};
 use crate::winutil::{
-    checkbox_checked, combo_add, combo_get, combo_set, copy_to_clipboard, ctl, get_text, hinstance,
-    make_font, pcw, set_checkbox, sx, wide, ST_BORDER, ST_LEFT, ST_TABSTOP, ST_VSCROLL,
+    checkbox_checked, combo_add, combo_get, combo_set, copy_to_clipboard, ctl, dpi_scale, get_text,
+    hinstance, make_font, make_font_mono, make_font_symbol, pcw, set_checkbox, sx, wide, ST_BORDER,
+    ST_LEFT, ST_TABSTOP, ST_VSCROLL,
 };
 
 const ID_OK: u32 = 1;
@@ -118,6 +121,10 @@ struct DialogData {
     header_hwnd: HWND,
     font: HFONT,
     font_bold: HFONT,
+    /// Segoe UI Symbol 12 px — warning/question glyphs in dialogs.
+    font_symbol: HFONT,
+    /// Consolas 12 px — checksum hex values.
+    font_mono: HFONT,
     bg_brush: HBRUSH,
     field_brush: HBRUSH,
     /// Header strip brush: `#FFC400` for WARNING, `#C81E1E` otherwise.
@@ -576,6 +583,8 @@ fn run_modal(parent: HWND, dlg: HWND) -> Option<Box<DialogData>> {
         // Clean up GDI objects created for this dialog.
         let _ = DeleteObject(boxed.font);
         let _ = DeleteObject(boxed.font_bold);
+        let _ = DeleteObject(boxed.font_symbol);
+        let _ = DeleteObject(boxed.font_mono);
         let _ = DeleteObject(boxed.bg_brush);
         let _ = DeleteObject(boxed.field_brush);
         let _ = DeleteObject(boxed.header_brush);
@@ -601,8 +610,13 @@ fn new_dialog_data(kind: DialogKind, theme: Theme, parent: HWND, lang: Lang) -> 
             result_ok: false,
             header_hwnd: HWND::default(),
             // Rufus dialog font: Segoe UI Symbol 9pt ≈ 12 px at 100%.
+            // The body font is Segoe UI; Segoe UI Symbol is used only
+            // for glyph controls (warning/question icons), Consolas
+            // only for checksum hex values.
             font: make_font(false, -12),
             font_bold: make_font(true, -12),
+            font_symbol: make_font_symbol(false, -12),
+            font_mono: make_font_mono(false, -12),
             language_codes: Vec::new(),
             selection_opts: None,
             selection_result: SelectionResult::cancelled(),
@@ -627,15 +641,24 @@ fn new_dialog_data(kind: DialogKind, theme: Theme, parent: HWND, lang: Lang) -> 
     }
 }
 
+/// OK / Cancel pair — Rufus `88×23` px, right-aligned: Cancel 14 px
+/// from the dialog's right (client) edge, OK 16 px to its left.
+/// The client width comes from `GetClientRect` (unscaled to 96 DPI),
+/// so the pair stays right-aligned whatever the dialog width is.
 fn ok_cancel(dlg: HWND, data: &DialogData, y: i32, ok_text: &str) {
+    let mut rc = RECT::default();
+    let client_w = unsafe {
+        let _ = GetClientRect(dlg, &mut rc);
+        (rc.right as f32 / dpi_scale()).round() as i32
+    };
     ctl(
         "BUTTON",
         ok_text,
         BS_PUSHBUTTON | ST_TABSTOP,
-        250,
+        client_w - 206,
         y,
-        110,
-        32,
+        88,
+        23,
         dlg,
         ID_OK,
         data.font_bold,
@@ -644,10 +667,10 @@ fn ok_cancel(dlg: HWND, data: &DialogData, y: i32, ok_text: &str) {
         "BUTTON",
         t(data.lang(), "cancel"),
         BS_PUSHBUTTON | ST_TABSTOP,
-        370,
+        client_w - 102,
         y,
-        110,
-        32,
+        88,
+        23,
         dlg,
         ID_CANCEL,
         data.font,
@@ -680,13 +703,28 @@ pub fn show_warning(parent: HWND, theme: Theme, lang: Lang, disk: &DiskView) -> 
         d.font_bold,
     );
     d.header_hwnd = header;
+    // Warning triangle glyph (Figma: yellow triangle + black "!";
+    // the triangle itself is not drawn yet — the glyph marks the
+    // slot at Rufus's icon rect, 35×38 px).
+    ctl(
+        "STATIC",
+        "⚠",
+        ST_LEFT,
+        20,
+        52,
+        30,
+        30,
+        dlg,
+        0,
+        d.font_symbol,
+    );
     ctl(
         "STATIC",
         t(d.lang(), "warning_destroy"),
         ST_LEFT,
-        20,
+        56,
         52,
-        480,
+        444,
         22,
         dlg,
         0,
@@ -705,14 +743,14 @@ pub fn show_warning(parent: HWND, theme: Theme, lang: Lang, disk: &DiskView) -> 
             .map(|c| format!("{c}:"))
             .unwrap_or_else(|| "—".to_string()),
     );
-    ctl("STATIC", &body, ST_LEFT, 20, 84, 480, 90, dlg, 0, d.font);
+    ctl("STATIC", &body, ST_LEFT, 56, 84, 444, 90, dlg, 0, d.font);
     ctl(
         "STATIC",
         t(d.lang(), "warning_undone"),
         ST_LEFT,
-        20,
+        56,
         180,
-        480,
+        444,
         22,
         dlg,
         0,
@@ -731,7 +769,7 @@ pub fn show_warning(parent: HWND, theme: Theme, lang: Lang, disk: &DiskView) -> 
 pub fn show_wue(parent: HWND, theme: Theme, lang: Lang, wue: &mut WueOptions) -> bool {
     let mut data = new_dialog_data(DialogKind::Wue, theme, parent, lang);
     data.wue = wue.clone();
-    let dlg = open_dialog(parent, t(data.lang(), "wue_title"), 560, 470, data);
+    let dlg = open_dialog(parent, t(data.lang(), "wue_title"), 560, 337, data);
     if dlg.is_invalid() {
         return false;
     }
@@ -782,8 +820,13 @@ pub fn show_wue(parent: HWND, theme: Theme, lang: Lang, wue: &mut WueOptions) ->
             d.wue.disable_bitlocker_auto_encryption,
         ),
     ];
+    // Rufus pitch 19 px (was 30 px, which made the dialog 470 px
+    // tall for 6 options). The username edit sits indented under the
+    // 3rd checkbox (local account) at y=129 — the old position
+    // (156) overlapped the 4th checkbox (162).
     let mut y = 72;
-    for (id, label, checked) in labels {
+    let mut name_edit = HWND::default();
+    for (i, (id, label, checked)) in labels.iter().enumerate() {
         let cb = ctl(
             "BUTTON",
             label,
@@ -791,26 +834,29 @@ pub fn show_wue(parent: HWND, theme: Theme, lang: Lang, wue: &mut WueOptions) ->
             20,
             y,
             520,
-            24,
+            19,
             dlg,
-            id,
+            *id,
             d.font,
         );
-        set_checkbox(cb, checked);
-        y += 30;
+        set_checkbox(cb, *checked);
+        y += 19;
+        if i == 2 {
+            name_edit = ctl(
+                "EDIT",
+                &d.wue.local_account_username,
+                ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ST_TABSTOP,
+                44,
+                y,
+                240,
+                26,
+                dlg,
+                ID_WUE_LOCAL_NAME,
+                d.font,
+            );
+            y += 31; // 26 px edit + 5 px gap
+        }
     }
-    let name_edit = ctl(
-        "EDIT",
-        &d.wue.local_account_username,
-        ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ST_TABSTOP,
-        44,
-        72 + 30 * 2 + 24,
-        240,
-        26,
-        dlg,
-        ID_WUE_LOCAL_NAME,
-        d.font,
-    );
     unsafe {
         let _ = EnableWindow(
             name_edit,
@@ -822,14 +868,14 @@ pub fn show_wue(parent: HWND, theme: Theme, lang: Lang, wue: &mut WueOptions) ->
         t(d.lang(), "wue_cpu_note"),
         ST_LEFT,
         20,
-        y + 36,
+        235,
         520,
         44,
         dlg,
         0,
         d.font,
     );
-    ok_cancel(dlg, d, 400, t(d.lang(), "ok"));
+    ok_cancel(dlg, d, 300, t(d.lang(), "ok"));
     let Some(out) = run_modal(parent, dlg) else {
         return false;
     };
@@ -847,7 +893,7 @@ pub fn show_wue(parent: HWND, theme: Theme, lang: Lang, wue: &mut WueOptions) ->
 pub fn show_checksum(parent: HWND, theme: Theme, lang: Lang, sums: Option<&ChecksumSet>) {
     let mut data = new_dialog_data(DialogKind::Checksum, theme, parent, lang);
     data.checksums = sums.cloned();
-    let dlg = open_dialog(parent, t(data.lang(), "checksum_title"), 560, 330, data);
+    let dlg = open_dialog(parent, t(data.lang(), "checksum_title"), 527, 269, data);
     if dlg.is_invalid() {
         return;
     }
@@ -885,31 +931,51 @@ pub fn show_checksum(parent: HWND, theme: Theme, lang: Lang, sums: Option<&Check
                 .unwrap_or_else(|| none.clone()),
         ),
     ];
-    let mut y = 20;
-    for (label, value) in rows {
-        ctl("STATIC", label, ST_LEFT, 20, y, 80, 22, dlg, 0, d.font_bold);
+    // Rufus `IDD_HASH` rects (see docs/rufus-original-sizes.md):
+    // MD5 / SHA-1 are single-line 23 px edits; SHA-256 (64 hex) and
+    // SHA-512 (128 hex) are multiline 41 px / 66 px edits. Hash
+    // values are monospace (Figma).
+    let rects: [(i32, i32, i32, i32, i32, i32, bool); 4] = [
+        // (label x, label y, edit x, edit y, edit w, edit h, multiline)
+        (16, 19, 70, 17, 345, 23, false),
+        (16, 49, 70, 47, 345, 23, false),
+        (16, 79, 70, 77, 345, 41, true),
+        (16, 129, 70, 126, 345, 66, true),
+    ];
+    for ((label, value), (lx, ly, ex, ey, ew, eh, multi)) in rows.iter().zip(rects) {
         ctl(
-            "EDIT",
-            &value,
-            ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ES_READONLY | ST_TABSTOP,
-            110,
-            y,
-            410,
-            24,
+            "STATIC",
+            label,
+            ST_LEFT,
+            lx,
+            ly,
+            32,
+            15,
             dlg,
             0,
-            d.font,
+            d.font_bold,
         );
-        y += 36;
+        let style = if multi {
+            ES_LEFT
+                | ES_MULTILINE
+                | ES_AUTOVSCROLL
+                | ST_BORDER
+                | ES_READONLY
+                | ST_VSCROLL
+                | ST_TABSTOP
+        } else {
+            ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ES_READONLY | ST_TABSTOP
+        };
+        ctl("EDIT", value, style, ex, ey, ew, eh, dlg, 0, d.font_mono);
     }
     ctl(
         "BUTTON",
         t(d.lang(), "copy_sha256"),
         BS_PUSHBUTTON | ST_TABSTOP,
-        20,
-        y,
-        140,
-        30,
+        425,
+        77,
+        88,
+        23,
         dlg,
         ID_COPY_SHA256,
         d.font,
@@ -918,15 +984,15 @@ pub fn show_checksum(parent: HWND, theme: Theme, lang: Lang, sums: Option<&Check
         "STATIC",
         t(d.lang(), "checksum_note"),
         ST_LEFT,
-        20,
-        y + 40,
-        520,
-        44,
+        16,
+        196,
+        495,
+        28,
         dlg,
         0,
         d.font,
     );
-    ok_cancel(dlg, d, 280, t(d.lang(), "close"));
+    ok_cancel(dlg, d, 232, t(d.lang(), "close"));
     // "Close" is really OK here; Cancel also just closes.
     let _ = run_modal(parent, dlg);
 }
@@ -1113,7 +1179,13 @@ fn open_url(parent: HWND, url: &str) {
 pub fn show_about(parent: HWND, theme: Theme, lang: Lang) {
     let data = new_dialog_data(DialogKind::About, theme, parent, lang);
     let info = about_info(VERSION);
-    let dlg = open_dialog(parent, t(data.lang(), "about_title"), 520, 380, data);
+    // Rufus `IDD_ABOUT` 558×444 px (see docs/rufus-original-sizes.md):
+    // blurb (79,13,469,201), copyrights (81,216,467,171), License
+    // (81,405,88,23), OK (443,405,88,23). The icon slot (19,15,35,38)
+    // stays empty — no icon is drawn yet (documented gap). The
+    // website link has no Rufus slot, so the copyrights edit is
+    // 21 px shorter (150 px) to make room for it at y=372.
+    let dlg = open_dialog(parent, t(data.lang(), "about_title"), 558, 444, data);
     if dlg.is_invalid() {
         return;
     }
@@ -1124,25 +1196,25 @@ pub fn show_about(parent: HWND, theme: Theme, lang: Lang) {
         "STATIC",
         &info.version_line,
         ST_LEFT,
-        20,
-        16,
-        480,
+        79,
+        13,
+        469,
         22,
         dlg,
         0,
         d.font_bold,
     );
     ctl(
-        "STATIC", info.blurb, ST_LEFT, 20, 44, 480, 44, dlg, 0, d.font,
+        "STATIC", info.blurb, ST_LEFT, 79, 39, 469, 162, dlg, 0, d.font,
     );
     ctl(
         "EDIT",
         info.copyrights,
         ES_LEFT | ES_MULTILINE | ES_READONLY | ST_BORDER | ST_VSCROLL,
-        20,
-        96,
-        480,
-        60,
+        81,
+        216,
+        467,
+        150,
         dlg,
         0,
         d.font,
@@ -1152,9 +1224,9 @@ pub fn show_about(parent: HWND, theme: Theme, lang: Lang) {
         "STATIC",
         info.url,
         ST_LEFT | SS_NOTIFY,
-        20,
-        168,
-        480,
+        81,
+        372,
+        467,
         22,
         dlg,
         ID_ABOUT_URL,
@@ -1168,15 +1240,15 @@ pub fn show_about(parent: HWND, theme: Theme, lang: Lang) {
         "BUTTON",
         t(d.lang(), "about_license"),
         BS_PUSHBUTTON | ST_TABSTOP,
-        20,
-        200,
-        180,
-        32,
+        81,
+        405,
+        88,
+        23,
         dlg,
         ID_LICENSE_BTN,
         d.font,
     );
-    ok_cancel(dlg, d, 300, t(d.lang(), "close"));
+    ok_cancel(dlg, d, 405, t(d.lang(), "close"));
     let _ = run_modal(parent, dlg);
 }
 
@@ -1186,7 +1258,10 @@ pub fn show_about(parent: HWND, theme: Theme, lang: Lang) {
 /// rest of KalaBoot's dialogs.
 pub fn show_license(parent: HWND, theme: Theme, lang: Lang) {
     let data = new_dialog_data(DialogKind::License, theme, parent, lang);
-    let dlg = open_dialog(parent, t(data.lang(), "license_title"), 560, 420, data);
+    // Rufus `IDD_LICENSE` 586×399 px: text edit (12,13,562,330),
+    // Close (487,360,88,23). The GPL URL link has no Rufus slot, so
+    // the edit is 20 px shorter (310 px) and the link sits at y=329.
+    let dlg = open_dialog(parent, t(data.lang(), "license_title"), 586, 399, data);
     if dlg.is_invalid() {
         return;
     }
@@ -1197,10 +1272,10 @@ pub fn show_license(parent: HWND, theme: Theme, lang: Lang) {
         "EDIT",
         include_str!("../../../LICENSE"),
         ES_LEFT | ES_MULTILINE | ES_READONLY | ST_BORDER | ST_VSCROLL,
-        20,
-        16,
-        520,
-        300,
+        12,
+        13,
+        562,
+        310,
         dlg,
         0,
         d.font,
@@ -1209,9 +1284,9 @@ pub fn show_license(parent: HWND, theme: Theme, lang: Lang) {
         "STATIC",
         "https://www.gnu.org/licenses/gpl-3.0.html",
         ST_LEFT | SS_NOTIFY,
-        20,
-        324,
-        520,
+        12,
+        329,
+        562,
         22,
         dlg,
         ID_LICENSE_URL,
@@ -1224,7 +1299,7 @@ pub fn show_license(parent: HWND, theme: Theme, lang: Lang) {
         ID_LICENSE_URL,
         "https://www.gnu.org/licenses/gpl-3.0.html",
     );
-    ok_cancel(dlg, d, 356, t(d.lang(), "close"));
+    ok_cancel(dlg, d, 360, t(d.lang(), "close"));
     let _ = run_modal(parent, dlg);
 }
 
@@ -1244,14 +1319,22 @@ pub fn show_selection(
     let mut data = new_dialog_data(DialogKind::Selection, *theme, parent, lang);
     data.selection_opts = Some(opts.clone());
     let n = opts.choices.len().min(MAX_SELECTION_CHOICES);
-    let mut h = 116 + (n as i32) * 28;
+    // Rufus `IDD_SELECTION` 546 px wide (see
+    // docs/rufus-original-sizes.md): icon (11,11,35,38), message
+    // (61,9,471,15), choices (61,34+i×24,471,19), buttons 46 px
+    // below the last choice. The message box is 40 px tall here
+    // (multiline safety), so the buttons sit 22 px below the last
+    // choice instead — same total height as Rufus for n ≥ 2.
+    let mut buttons_y = 74 + (n as i32) * 24;
     if opts.show_username {
-        h += 56;
+        buttons_y += 56;
     }
     if opts.show_editions {
-        h += 56;
+        buttons_y += 56;
     }
-    let dlg = open_dialog(parent, &opts.title, 520, h, data);
+    buttons_y = buttons_y.max(122);
+    let h = buttons_y + 34;
+    let dlg = open_dialog(parent, &opts.title, 546, h, data);
     if dlg.is_invalid() {
         return SelectionResult::cancelled();
     }
@@ -1262,27 +1345,27 @@ pub fn show_selection(
         "STATIC",
         if opts.icon_warning { "⚠" } else { "?" },
         ST_LEFT,
-        20,
-        16,
-        30,
-        30,
+        11,
+        11,
+        35,
+        38,
         dlg,
         0,
-        d.font_bold,
+        d.font_symbol,
     );
     ctl(
         "STATIC",
         &opts.message,
         ST_LEFT,
-        56,
-        16,
-        440,
+        61,
+        9,
+        471,
         40,
         dlg,
         0,
         d.font,
     );
-    let mut y = 64;
+    let mut y = 57;
     for (i, choice) in opts.choices.iter().enumerate().take(MAX_SELECTION_CHOICES) {
         let style = if opts.multi_select {
             BS_AUTOCHECKBOX
@@ -1293,10 +1376,10 @@ pub fn show_selection(
             "BUTTON",
             &choice.label,
             style | ST_TABSTOP,
-            56,
+            61,
             y,
-            440,
-            24,
+            471,
+            19,
             dlg,
             ID_SEL_BASE + i as u32,
             d.font,
@@ -1307,14 +1390,14 @@ pub fn show_selection(
                 let _ = EnableWindow(cb, BOOL(0));
             }
         }
-        y += 28;
+        y += 24;
     }
     if opts.show_username {
         ctl(
             "STATIC",
             t(d.lang(), "wue_local"),
             ST_LEFT,
-            56,
+            61,
             y,
             240,
             22,
@@ -1326,7 +1409,7 @@ pub fn show_selection(
             "EDIT",
             &opts.username,
             ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ST_TABSTOP,
-            56,
+            61,
             y + 24,
             240,
             26,
@@ -1345,7 +1428,7 @@ pub fn show_selection(
             "STATIC",
             t(d.lang(), "edition_label"),
             ST_LEFT,
-            56,
+            61,
             y,
             240,
             22,
@@ -1357,7 +1440,7 @@ pub fn show_selection(
             "COMBOBOX",
             "",
             CBS_DROPDOWNLIST | ST_TABSTOP,
-            56,
+            61,
             y + 24,
             300,
             120,
@@ -1369,9 +1452,8 @@ pub fn show_selection(
             combo_add(cb, e);
         }
         combo_set(cb, opts.edition_selected as i32);
-        y += 56;
     }
-    ok_cancel(dlg, d, y + 8, t(d.lang(), "ok"));
+    ok_cancel(dlg, d, buttons_y, t(d.lang(), "ok"));
     let Some(out) = run_modal(parent, dlg) else {
         return SelectionResult::cancelled();
     };
@@ -1395,33 +1477,51 @@ pub fn show_list(
 ) -> i32 {
     let data = new_dialog_data(DialogKind::List, *theme, parent, lang);
     let n = items.len().min(MAX_SELECTION_CHOICES);
-    let h = 116 + (n as i32) * 28;
-    let dlg = open_dialog(parent, title, 520, h, data);
+    // Rufus `IDD_LIST` 546 px wide (see docs/rufus-original-sizes.md):
+    // icon (11,11,35,38), message (61,9,471,15), items
+    // (61,32+i×21,471,19), OK 24 px below the last item. The message
+    // box is 40 px tall here (multiline safety), so the buttons sit
+    // 2 px below the last item — same total height as Rufus (±3 px).
+    let buttons_y = 57 + (n as i32) * 21;
+    let h = buttons_y + 36;
+    let dlg = open_dialog(parent, title, 546, h, data);
     if dlg.is_invalid() {
         return -1;
     }
     let Some(d) = dialog_data_mut(dlg) else {
         return -1;
     };
-    ctl("STATIC", message, ST_LEFT, 20, 16, 480, 40, dlg, 0, d.font);
-    let mut y = 64;
+    ctl(
+        "STATIC",
+        "ⓘ",
+        ST_LEFT,
+        11,
+        11,
+        35,
+        38,
+        dlg,
+        0,
+        d.font_symbol,
+    );
+    ctl("STATIC", message, ST_LEFT, 61, 9, 471, 40, dlg, 0, d.font);
+    let mut y = 57;
     for (i, item) in items.iter().enumerate().take(MAX_SELECTION_CHOICES) {
         let rb = ctl(
             "BUTTON",
             item,
             BS_AUTORADIOBUTTON | ST_TABSTOP,
-            20,
+            61,
             y,
-            480,
-            24,
+            471,
+            19,
             dlg,
             ID_LIST_BASE + i as u32,
             d.font,
         );
         set_checkbox(rb, i == 0);
-        y += 28;
+        y += 21;
     }
-    ok_cancel(dlg, d, y + 8, t(d.lang(), "ok"));
+    ok_cancel(dlg, d, buttons_y, t(d.lang(), "ok"));
     let Some(out) = run_modal(parent, dlg) else {
         return -1;
     };
