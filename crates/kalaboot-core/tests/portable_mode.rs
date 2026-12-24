@@ -71,8 +71,9 @@ fn no_ini_next_to_exe_is_installed_mode() {
     );
 }
 
-/// Installed mode-এ `XDG_CONFIG_HOME` (Linux/macOS) মানা হয়, আর
-/// save করলে ফাইল সেখানেই যায় — exe-র পাশে নয়।
+/// Installed mode-এ config dir মানা হয়: Linux/macOS-এ
+/// `XDG_CONFIG_HOME`, Windows-এ `%APPDATA%\KalaBoot` — আর save
+/// করলে ফাইল সেখানেই যায়, exe-র পাশে নয়.
 #[test]
 fn installed_mode_resolves_under_xdg_config_home() {
     let exe_dir = tempfile::tempdir().unwrap();
@@ -88,10 +89,23 @@ fn installed_mode_resolves_under_xdg_config_home() {
     }
 
     assert!(!portable);
+    // Windows honours %APPDATA%, not XDG_CONFIG_HOME (documented
+    // contract in settings.rs): assert the platform's own dir.
+    #[cfg(not(windows))]
     assert_eq!(
         path,
         config_home.path().join("kalaboot").join("kalaboot.ini")
     );
+    #[cfg(windows)]
+    {
+        let appdata = std::env::var("APPDATA").expect("APPDATA must be set on Windows");
+        assert_eq!(
+            path,
+            std::path::PathBuf::from(appdata)
+                .join("KalaBoot")
+                .join("kalaboot.ini")
+        );
+    }
 
     let settings = Settings {
         theme: ThemeMode::White,
