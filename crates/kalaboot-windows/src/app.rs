@@ -2544,153 +2544,137 @@ unsafe fn draw_crow_inner(hdc: HDC, theme: Theme) {
     // overlapping it (title starts at x=78). Coordinates are 96-DPI
     // values, scaled with `sx` like every other rect.
     //
-    // The old drawing (plain ellipse body + single triangle tail) read
-    // as a fish/duck: a symmetric ellipse is a fish body, a single
-    // triangle is a fish tail. The new silhouette breaks that reading
-    // with four bird cues: (1) a tapered teardrop body — high back,
-    // plump chest, low belly — instead of a symmetric ellipse; (2) a
-    // fanned tail with a notch between two feather tips, angled up,
-    // instead of one triangle; (3) a folded-wing seam across the body;
-    // (4) two short legs with feet under the belly (fish have none).
-    // Body — tapered teardrop, chest on the right, tail on the left.
-    let body = [
-        windows::Win32::Foundation::POINT {
-            x: sx(49),
-            y: sx(14),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(43),
-            y: sx(12),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(38),
-            y: sx(12),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(33),
-            y: sx(12),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(28),
-            y: sx(13),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(24),
-            y: sx(15),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(21),
-            y: sx(18),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(20),
-            y: sx(21),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(21),
-            y: sx(26),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(24),
-            y: sx(28),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(28),
-            y: sx(30),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(35),
-            y: sx(31),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(42),
-            y: sx(31),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(47),
-            y: sx(30),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(51),
-            y: sx(27),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(53),
-            y: sx(22),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(53),
-            y: sx(18),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(51),
-            y: sx(15),
-        },
-    ];
-    let _ = Polygon(hdc, &body);
-    // Tail — fanned, two feather tips with a notch between them,
-    // angled up (a crow's wedge tail, not a fish's single triangle).
-    let tail = [
-        windows::Win32::Foundation::POINT {
-            x: sx(21),
-            y: sx(19),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(12),
-            y: sx(10),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(16),
-            y: sx(16),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(12),
-            y: sx(24),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(22),
-            y: sx(26),
-        },
-    ];
-    let _ = Polygon(hdc, &tail);
-    // Head — raised above the back line, merging into the chest.
-    let _ = Ellipse(hdc, sx(45), sx(8), sx(60), sx(23));
-    // Beak — stout, slightly down-hooked (a crow's beak, not a duck's flat bill).
-    let beak = [
-        windows::Win32::Foundation::POINT {
-            x: sx(57),
-            y: sx(10),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(68),
-            y: sx(16),
-        },
-        windows::Win32::Foundation::POINT {
-            x: sx(58),
-            y: sx(19),
-        },
-    ];
-    let _ = Polygon(hdc, &beak);
-    // Legs — two short legs with feet under the belly.
-    let _ = Rectangle(hdc, sx(35), sx(30), sx(37), sx(34));
-    let _ = Rectangle(hdc, sx(42), sx(30), sx(44), sx(34));
-    let _ = Rectangle(hdc, sx(34), sx(33), sx(38), sx(34));
-    let _ = Rectangle(hdc, sx(41), sx(33), sx(45), sx(34));
-    // Wing seam — a background-colour line across the body, the folded
-    // wing's trailing edge, running from the shoulder down-back toward
-    // the tail. (1 px pen; the line stays inside the body.)
-    let seam_pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(theme.bg)));
-    SelectObject(hdc, seam_pen);
-    let _ = MoveToEx(hdc, sx(47), sx(17), None);
-    let _ = LineTo(hdc, sx(36), sx(20));
-    let _ = LineTo(hdc, sx(28), sx(23));
+    // The outline is the Figma crow (`#crow-shape` in
+    // `~/workspace/ts-spaces/kalaboot-figma-ui/index.html`), the single
+    // source of truth for the mark: one closed Bézier path in the
+    // 56×26 box — head high at the right with a stout, slightly
+    // down-hooked beak and mouth line, back sloping down-left into a
+    // long wedge tail, plump chest and belly, folded-wing seam and a
+    // tail-feather line cut in the background colour, small eye, two
+    // legs with feet. The path is sampled into a polygon here (each
+    // cubic at t = 0.25/0.5/0.75/1.0, 45 points), translated by (12, 8)
+    // from box coordinates into window coordinates and rounded to
+    // integers. The wing seam is the same path's thin crescent, the
+    // legs/feet/tail line/mouth line/eye are its other elements.
+    // Rendered at 1×/2×/3× the result reads as a crow at every scale
+    // and matches the Figma outline point for point
+    // (see docs/crow-port-report.md).
+    //
+    // The previous drawing (tapered teardrop body + fanned tail) also
+    // read as a bird, but its outline differed from Figma's; this
+    // version follows Figma exactly so app and design stay same-to-same.
+    // Silhouette — Figma `#crow-shape` path, sampled and translated.
+    let silhouette = [
+        (66, 18),
+        (64, 16),
+        (63, 14),
+        (61, 13),
+        (59, 12),
+        (58, 11),
+        (56, 10),
+        (55, 10),
+        (53, 10),
+        (51, 10),
+        (49, 12),
+        (48, 13),
+        (47, 15),
+        (42, 16),
+        (37, 18),
+        (32, 20),
+        (28, 22),
+        (24, 23),
+        (21, 24),
+        (17, 25),
+        (14, 26),
+        (14, 27),
+        (14, 29),
+        (15, 30),
+        (16, 31),
+        (19, 30),
+        (23, 29),
+        (26, 28),
+        (28, 27),
+        (31, 28),
+        (34, 29),
+        (37, 30),
+        (41, 30),
+        (45, 30),
+        (49, 29),
+        (52, 27),
+        (54, 24),
+        (55, 23),
+        (56, 21),
+        (57, 20),
+        (57, 19),
+        (59, 19),
+        (61, 19),
+        (64, 18),
+        (66, 18),
+    ]
+    .map(|(x, y)| windows::Win32::Foundation::POINT { x: sx(x), y: sx(y) });
+    let _ = Polygon(hdc, &silhouette);
+    // Legs — two short legs under the belly (Figma stroke 1.5 → 2 px pen).
+    let leg_pen = CreatePen(PS_SOLID, 2, COLORREF(colorref(theme.logo)));
+    SelectObject(hdc, leg_pen);
+    let _ = MoveToEx(hdc, sx(40), sx(30), None);
+    let _ = LineTo(hdc, sx(40), sx(33));
+    let _ = MoveToEx(hdc, sx(46), sx(30), None);
+    let _ = LineTo(hdc, sx(46), sx(33));
     SelectObject(hdc, pen);
-    let _ = DeleteObject(seam_pen);
+    let _ = DeleteObject(leg_pen);
+    // Feet — three toes per foot, fanned out from the leg bottom.
+    let _ = MoveToEx(hdc, sx(40), sx(33), None);
+    let _ = LineTo(hdc, sx(38), sx(34));
+    let _ = MoveToEx(hdc, sx(40), sx(33), None);
+    let _ = LineTo(hdc, sx(40), sx(34));
+    let _ = MoveToEx(hdc, sx(40), sx(33), None);
+    let _ = LineTo(hdc, sx(42), sx(34));
+    let _ = MoveToEx(hdc, sx(46), sx(33), None);
+    let _ = LineTo(hdc, sx(44), sx(34));
+    let _ = MoveToEx(hdc, sx(46), sx(33), None);
+    let _ = LineTo(hdc, sx(45), sx(34));
+    let _ = MoveToEx(hdc, sx(46), sx(33), None);
+    let _ = LineTo(hdc, sx(47), sx(34));
+    // Background-colour details — wing seam, tail-feather line, mouth
+    // line, eye — cut into the silhouette with the theme background
+    // colour, so they read as holes/lines in both themes.
+    let bg_brush = CreateSolidBrush(COLORREF(colorref(theme.bg)));
+    let bg_pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(theme.bg)));
+    SelectObject(hdc, bg_brush);
+    SelectObject(hdc, bg_pen);
+    // Wing seam — thin crescent across the body (Figma `#crow-shape`
+    // seam path, sampled the same way).
+    let seam = [
+        (47, 18),
+        (42, 20),
+        (38, 22),
+        (34, 24),
+        (31, 25),
+        (35, 24),
+        (39, 22),
+        (43, 21),
+        (46, 19),
+    ]
+    .map(|(x, y)| windows::Win32::Foundation::POINT { x: sx(x), y: sx(y) });
+    let _ = Polygon(hdc, &seam);
+    // Tail-feather line.
+    let _ = MoveToEx(hdc, sx(15), sx(28), None);
+    let _ = LineTo(hdc, sx(17), sx(28));
+    let _ = LineTo(hdc, sx(20), sx(27));
+    let _ = LineTo(hdc, sx(22), sx(27));
+    let _ = LineTo(hdc, sx(24), sx(26));
+    // Mouth line.
+    let _ = MoveToEx(hdc, sx(65), sx(18), None);
+    let _ = LineTo(hdc, sx(63), sx(18));
+    let _ = LineTo(hdc, sx(61), sx(18));
+    let _ = LineTo(hdc, sx(59), sx(18));
+    let _ = LineTo(hdc, sx(58), sx(18));
     // Eye (background colour, so it reads as a hole).
-    let eye_brush = CreateSolidBrush(COLORREF(colorref(theme.bg)));
-    SelectObject(hdc, eye_brush);
-    let _ = Ellipse(hdc, sx(50), sx(12), sx(54), sx(16));
-    let _ = DeleteObject(eye_brush);
+    let _ = Ellipse(hdc, sx(55), sx(13), sx(57), sx(15));
+    SelectObject(hdc, pen);
+    let _ = DeleteObject(bg_pen);
+    SelectObject(hdc, brush);
+    let _ = DeleteObject(bg_brush);
     SelectObject(hdc, old_pen);
     let _ = DeleteObject(pen);
     SelectObject(hdc, old);
