@@ -1307,9 +1307,12 @@ mod win32_impl {
     }
 
     /// Default main-window size, mirroring `app.rs` `WIN_W` / `WIN_H`
-    /// (the main window is created at a fixed size).
-    const DEFAULT_WINDOW_WIDTH: i32 = 580;
-    const DEFAULT_WINDOW_HEIGHT: i32 = 1120;
+    /// (the main window is created at a fixed size). This was
+    /// 580×1120 before the fit fix — taller than a 768 px screen,
+    /// so a first launch with no saved placement opened a window
+    /// whose footer sat behind the taskbar.
+    const DEFAULT_WINDOW_WIDTH: i32 = 422;
+    const DEFAULT_WINDOW_HEIGHT: i32 = 716;
 
     /// The default placement: the default-size window centred on the
     /// primary screen ([`center_position`], Rufus `CenterDialog`,

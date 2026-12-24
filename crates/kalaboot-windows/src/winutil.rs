@@ -8,15 +8,16 @@
 use std::ffi::c_void;
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateFontW, DeleteObject, HFONT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{BST_CHECKED, BST_UNCHECKED};
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, GetWindowTextLengthW, GetWindowTextW, SendMessageW, SetWindowTextW,
-    BM_GETCHECK, BM_SETCHECK, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, HMENU, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_SETFONT, WS_CHILD, WS_VISIBLE,
+    CreateWindowExW, GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, SendMessageW,
+    SetWindowTextW, SystemParametersInfoW, BM_GETCHECK, BM_SETCHECK, CB_ADDSTRING, CB_GETCURSEL,
+    CB_SETCURSEL, HMENU, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_SETFONT, WS_CHILD, WS_VISIBLE,
 };
 
 /// Raw style bits for control creation. The `windows` crate types the
@@ -70,6 +71,34 @@ pub fn dpi_scale() -> f32 {
 /// Negative values (font heights) scale the same way.
 pub fn sx(v: i32) -> i32 {
     (v as f32 * dpi_scale()).round() as i32
+}
+
+/// Primary monitor's work area (screen minus taskbar and docked bars),
+/// in physical pixels — `SystemParametersInfo(SPI_GETWORKAREA)`.
+/// The main window must fit inside this rect, not the full screen:
+/// on a 1366×768 screen the taskbar takes ~40 px, so the work area
+/// is only ~728 px tall and a 753 px window slides its footer behind
+/// the taskbar. Falls back to the full primary screen when the call
+/// fails (e.g. under test on Linux, where it cannot succeed).
+pub fn work_area() -> RECT {
+    unsafe {
+        let mut rect = RECT::default();
+        let ok = SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(&mut rect as *mut _ as *mut c_void),
+            Default::default(),
+        );
+        if ok.is_ok() && rect.bottom > rect.top && rect.right > rect.left {
+            return rect;
+        }
+        RECT {
+            left: 0,
+            top: 0,
+            right: GetSystemMetrics(SM_CXSCREEN),
+            bottom: GetSystemMetrics(SM_CYSCREEN),
+        }
+    }
 }
 
 /// Create one child control (`WS_CHILD | WS_VISIBLE`) and apply `font`.

@@ -49,18 +49,17 @@ use windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetDlgItem,
-    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowPlacement, IsDialogMessageW,
-    KillTimer, LoadCursorW, LoadIconW, PostMessageW, RegisterClassExW, SendMessageW, SetTimer,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, BS_AUTOCHECKBOX, BS_FLAT,
-    BS_OWNERDRAW, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_RESETCONTENT, CS_HREDRAW, CS_VREDRAW,
-    CW_USEDEFAULT, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_READONLY, GWL_EXSTYLE,
-    HMENU, IDC_ARROW, IDI_APPLICATION, MSG, SM_CXSCREEN, SM_CYSCREEN, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWDEFAULT,
-    SW_SHOWMAXIMIZED, WINDOWPLACEMENT, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE,
-    WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY,
-    WM_DRAWITEM, WM_ERASEBKGND, WM_NOTIFY, WM_PAINT, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
-    WS_CLIPSIBLINGS, WS_EX_LAYOUTRTL, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
-    WS_VISIBLE,
+    GetMessageW, GetWindowLongPtrW, GetWindowPlacement, IsDialogMessageW, KillTimer, LoadCursorW,
+    LoadIconW, PostMessageW, RegisterClassExW, SendMessageW, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, BS_AUTOCHECKBOX, BS_FLAT, BS_OWNERDRAW,
+    BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_RESETCONTENT, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
+    ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_READONLY, GWL_EXSTYLE, HMENU,
+    IDC_ARROW, IDI_APPLICATION, MSG, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWDEFAULT, SW_SHOWMAXIMIZED, WINDOWPLACEMENT,
+    WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
+    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_NOTIFY,
+    WM_PAINT, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYOUTRTL,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE,
 };
 
 use crate::darkmode_ext;
@@ -166,12 +165,66 @@ const TIMER_ID: usize = 1;
 // font Segoe UI Symbol 9pt (base unit X=7, Y=15 @96 DPI: px =
 // DLU_x × 7/4, py = DLU_y × 15/8), so the Rufus client is 406×611 px
 // @100%. KalaBoot adds its own 44 px crow header above the Rufus
-// body, two 23 px section headers inside it (+51 px total), and the
-// icon row + log + status + footer below the buttons, so the client
-// is 406×714 px @100% (406×660 with the 54 px danger slot hidden);
-// `layout_dynamic` collapses the danger slot back to 660 (outer 699).
+// body, two 20 px section headers inside it, and the icon row + log
+// + status + footer below the buttons, so the client is 406×677 px
+// @100% (406×627 with the 50 px danger slot hidden);
+// `layout_dynamic` collapses the danger slot back to 627 (outer 666).
+//
+// The window MUST fit the work area, not the screen: on a 1366×768
+// display the taskbar leaves ~728 px usable, and the old 753 px
+// window slid its footer behind the taskbar (see
+// docs/ui-size-fit-report.md). The fit is bought with tighter
+// section headers (23→20 px), a one-line log (28→18 px), a smaller
+// progress→START gap (23→11 px), a 44 px danger panel (was 48) and a
+// 4 px bottom margin (was 6) — no control is dropped and no label
+// is clipped. `fitted_layout` shrinks the log further (down to
+// LOG_MIN_H) when the work area is shorter still.
 const WIN_W: i32 = 422;
-const WIN_H: i32 = 753;
+/// Non-client height (title bar + borders) in 96-DPI px, from the
+/// measured 753−714 on the old layout: client = outer − 39.
+const NONCLIENT_H: i32 = 39;
+/// Bottom margin below the footer, in the client (was 6 px).
+const BOTTOM_MARGIN: i32 = 4;
+/// Section-header row height (was 23 px — the 12 px bold label fits
+/// in 20 px with room, even in Bengali).
+const SECTION_H: i32 = 20;
+/// Danger panel height (was 48 px — its two lines of 12 px bold fit
+/// in 44 px).
+const DANGER_H: i32 = 44;
+/// Log height (was 28 px — one Consolas line + border fits in 18 px).
+const LOG_H: i32 = 18;
+/// Smallest usable log height, for the work-area shrink.
+const LOG_MIN_H: i32 = 14;
+/// The danger slot `layout_dynamic` collapses when the panel is
+/// hidden: panel height + the gap between it and the progress bar.
+const DANGER_SLOT: i32 = DANGER_H + 6;
+/// Header separator line (WM_PAINT), and the header height.
+const HEADER_SEP_Y: i32 = 44;
+/// Full-layout Y positions (96-DPI px, client) of the controls
+/// `layout_dynamic` moves — the single source of truth, used by both
+/// `create_controls` and `layout_dynamic` so they can never drift
+/// apart. `shift` (−DANGER_SLOT when the danger panel is hidden)
+/// is added to each; the log shrink is subtracted from the status
+/// line and footer as well (see `fitted_layout`).
+const PROGRESS_Y: i32 = 546;
+const START_Y: i32 = 574;
+const ICON_ROW_Y: i32 = 597;
+const LOG_Y: i32 = 623;
+const STATUS_Y: i32 = 643;
+const FOOTER_Y: i32 = 659;
+/// Header text rects — title −22 px (was −24: the −24 font's line box
+/// overflowed its 26 px static, so the title glyphs sat on the
+/// subtitle) and subtitle one row higher, so the glyphs sit ~6 px
+/// apart with ~3 px clear of the separator (measured on the user
+/// screenshot, docs/ui-size-fit-report.md).
+const TITLE_Y: i32 = 2;
+const TITLE_H: i32 = 24;
+const SUBTITLE_Y: i32 = 26;
+const SUBTITLE_H: i32 = 14;
+/// Main window (outer) height, derived from the bottom chain so the
+/// two can never drift apart: footer + bottom margin + non-client
+/// chrome. Evaluates to 716 px — the fit target for a 768 px screen.
+const WIN_H: i32 = FOOTER_Y + 14 + BOTTOM_MARGIN + NONCLIENT_H;
 
 // ---------------------------------------------------------------------------
 // Shared state
@@ -1379,6 +1432,28 @@ fn on_cancel_clicked(hwnd: HWND) {
 // UI refresh
 // ---------------------------------------------------------------------------
 
+/// Pure work-area shrink: how many 96-DPI px the log loses so a
+/// `desired`-tall window fits an `avail`-tall work area. The log is
+/// the only elastic element, and it never shrinks below LOG_MIN_H.
+fn shrink_for(desired: i32, avail: i32) -> i32 {
+    (desired - avail).clamp(0, LOG_H - LOG_MIN_H)
+}
+
+/// Outer height (96-DPI px) + log height the layout wants right now,
+/// after shrinking the log just enough for the window to fit the
+/// work area. On the user's 1366×768 screen the work area is ~728 px
+/// and the full layout (716 px) needs no shrink; on a shorter work
+/// area the log gives up to LOG_H − LOG_MIN_H px before the window
+/// itself would have to clip.
+fn fitted_layout(danger: bool) -> (i32, i32) {
+    let shift = if danger { 0 } else { -DANGER_SLOT };
+    let desired = WIN_H + shift;
+    let wa = crate::winutil::work_area();
+    let avail = ((wa.bottom - wa.top) as f32 / crate::winutil::dpi_scale()).floor() as i32;
+    let shrink = shrink_for(desired, avail);
+    (desired - shrink, LOG_H - shrink)
+}
+
 /// Reposition the lower half (and the window height) when the danger
 /// panel appears/disappears, so no empty gap is left behind.
 fn layout_dynamic() {
@@ -1386,9 +1461,12 @@ fn layout_dynamic() {
         let g = app_lock();
         (g.danger_visible, g.hwnd)
     };
-    // Danger visible → full height; hidden → 54 px shorter (danger
-    // slot 48 px + 6 px gap).
-    let shift: i32 = if danger { 0 } else { -54 };
+    // Danger visible → full height; hidden → DANGER_SLOT px shorter.
+    let shift: i32 = if danger { 0 } else { -DANGER_SLOT };
+    let (outer_h, log_h) = fitted_layout(danger);
+    // The log absorbed `shrink` px of the work-area fit, so the
+    // status line and footer sit that much higher too.
+    let shrink = (WIN_H + shift) - outer_h;
     let g = app_lock();
     let Some(hd) = g.handles.as_ref() else { return };
     // BUG FIX (Wine repro): this used to pass x=0 without
@@ -1408,12 +1486,26 @@ fn layout_dynamic() {
             SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOMOVE,
         );
     };
-    move_to(hd.progress, 559 + shift);
-    move_to(hd.start, 599 + shift);
-    move_to(hd.cancel, 599 + shift);
-    move_to(hd.log, 648 + shift);
-    move_to(hd.status_line, 678 + shift);
-    move_to(hd.footer, 694 + shift);
+    move_to(hd.progress, PROGRESS_Y + shift);
+    move_to(hd.start, START_Y + shift);
+    move_to(hd.cancel, START_Y + shift);
+    // The log is the elastic element: it moves AND resizes. Its X and
+    // width are the design values (14 / 378) — passing them explicitly
+    // is safe, unlike the old x=0 bug above, because they are the
+    // values `create_controls` used.
+    unsafe {
+        let _ = SetWindowPos(
+            hd.log,
+            HWND::default(),
+            sx(14),
+            sx(LOG_Y + shift),
+            sx(378),
+            sx(log_h),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+    move_to(hd.status_line, STATUS_Y + shift - shrink);
+    move_to(hd.footer, FOOTER_Y + shift - shrink);
     // The icon row moves too — all six buttons, including save-log
     // and speed-test (they were missing here, so they stayed behind
     // when the window collapsed).
@@ -1426,7 +1518,7 @@ fn layout_dynamic() {
         ID_SPEED_TEST,
     ] {
         if let Ok(btn) = unsafe { GetDlgItem(g.hwnd, id as i32) } {
-            move_to(btn, 622 + shift);
+            move_to(btn, ICON_ROW_Y + shift);
         }
     }
     unsafe {
@@ -1437,7 +1529,7 @@ fn layout_dynamic() {
             0,
             0,
             sx(WIN_W),
-            sx(WIN_H + shift),
+            sx(outer_h),
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
         let _ = InvalidateRect(hwnd, None, TRUE);
@@ -1733,32 +1825,32 @@ fn create_controls(
     let font_mono = fonts.5;
     // Rufus `IDD_DIALOG` geometry (see docs/rufus-original-sizes.md):
     // dialog font Segoe UI Symbol 9pt → base unit X=7, Y=15 @96 DPI,
-    // px = DLU_x × 7/4, py = DLU_y × 15/8. Client 406×714 px @100%
-    // (406×660 with the danger slot collapsed). Margins 14 px,
+    // px = DLU_x × 7/4, py = DLU_y × 15/8. Client 406×677 px @100%
+    // (406×627 with the danger slot collapsed). Margins 14 px,
     // label→field gap 2 px, field→label gap 6 px, checkbox pitch
     // 19 px, half-column width 168 px, right column x=224 (gap
     // 42 px). KalaBoot keeps its own 44 px crow header above the
     // Rufus body, the full-width Device/Image combos and the icon
     // row + log + status + footer below the buttons; the danger
-    // slot (48 px + 6 px gap) is hidden by default and
+    // slot (DANGER_H px + 6 px gap) is hidden by default and
     // `layout_dynamic` collapses it. Two section headers
-    // ("Drive Properties" / "Format Options", 23 px rows, Figma +
-    // Rufus) push the body down 51 px from the Rufus base.
+    // ("Drive Properties" / "Format Options", SECTION_H rows)
+    // sit inside the body.
     let m = 14;
     let w = 378;
 
     // Crow header (44 px): crow 12..68, title to its right.
     ctl(
-        "STATIC", "KalaBoot", ST_LEFT, 78, 3, 220, 26, hwnd, ID_TITLE, font_title,
+        "STATIC", "KalaBoot", ST_LEFT, 78, TITLE_Y, 220, TITLE_H, hwnd, ID_TITLE, font_title,
     );
     ctl(
         "STATIC",
         t(lang, "subtitle"),
         ST_LEFT,
         80,
-        30,
+        SUBTITLE_Y,
         240,
-        14,
+        SUBTITLE_H,
         hwnd,
         ID_SUBTITLE,
         font_subtitle,
@@ -1786,7 +1878,7 @@ fn create_controls(
         m,
         48,
         378,
-        23,
+        SECTION_H,
         hwnd,
         ID_SECTION_DRIVE,
         font_bold,
@@ -1797,7 +1889,7 @@ fn create_controls(
         &locale.text("device"),
         ST_LEFT,
         m,
-        76,
+        73,
         168,
         15,
         hwnd,
@@ -1809,7 +1901,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        93,
+        90,
         w,
         140,
         hwnd,
@@ -1823,7 +1915,7 @@ fn create_controls(
         &locale.text("boot_selection"),
         ST_LEFT,
         m,
-        118,
+        115,
         168,
         15,
         hwnd,
@@ -1835,7 +1927,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        135,
+        132,
         259,
         140,
         hwnd,
@@ -1849,7 +1941,7 @@ fn create_controls(
         t(lang, "select"),
         BS_PUSHBUTTON | ST_TABSTOP,
         315,
-        135,
+        132,
         79,
         19,
         hwnd,
@@ -1863,7 +1955,7 @@ fn create_controls(
         t(lang, "image_option"),
         ST_LEFT,
         m,
-        160,
+        157,
         168,
         15,
         hwnd,
@@ -1875,7 +1967,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        177,
+        174,
         w,
         140,
         hwnd,
@@ -1892,7 +1984,7 @@ fn create_controls(
         &locale.text("partition_scheme"),
         ST_LEFT,
         m,
-        202,
+        199,
         168,
         15,
         hwnd,
@@ -1904,7 +1996,7 @@ fn create_controls(
         &locale.text("target_system"),
         ST_LEFT,
         224,
-        202,
+        199,
         168,
         15,
         hwnd,
@@ -1916,7 +2008,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        219,
+        216,
         168,
         140,
         hwnd,
@@ -1931,7 +2023,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         224,
-        219,
+        216,
         168,
         140,
         hwnd,
@@ -1949,7 +2041,7 @@ fn create_controls(
         t(lang, "show_adv_drive"),
         BS_FLAT | ST_TABSTOP,
         m,
-        244,
+        241,
         300,
         19,
         hwnd,
@@ -1961,7 +2053,7 @@ fn create_controls(
         "",
         ST_LEFT,
         m,
-        265,
+        262,
         w,
         15,
         hwnd,
@@ -1973,17 +2065,17 @@ fn create_controls(
     }
     crate::startup::startup_log("create_controls: adv drive done");
 
-    // Section header "Format Options": 23 px row at y=285 (5 px below
+    // Section header "Format Options": SECTION_H row at y=279 (2 px below
     // the advanced-drive info line); Volume label and everything
-    // below shift down another 27 px (total +51 from the Rufus base).
+    // below shift down with it.
     ctl(
         "STATIC",
         t(lang, "section_format_options"),
         ST_LEFT,
         m,
-        285,
+        279,
         378,
-        23,
+        SECTION_H,
         hwnd,
         ID_SECTION_FORMAT,
         font_bold,
@@ -1994,7 +2086,7 @@ fn create_controls(
         &locale.text("volume_label"),
         ST_LEFT,
         m,
-        313,
+        304,
         168,
         15,
         hwnd,
@@ -2006,7 +2098,7 @@ fn create_controls(
         "WINDOWS11_23H2",
         ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ST_TABSTOP,
         m,
-        330,
+        321,
         w,
         19,
         hwnd,
@@ -2020,7 +2112,7 @@ fn create_controls(
         &locale.text("file_system"),
         ST_LEFT,
         m,
-        359,
+        350,
         168,
         15,
         hwnd,
@@ -2032,7 +2124,7 @@ fn create_controls(
         &locale.text("cluster_size"),
         ST_LEFT,
         224,
-        359,
+        350,
         168,
         15,
         hwnd,
@@ -2044,7 +2136,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        376,
+        367,
         168,
         140,
         hwnd,
@@ -2060,7 +2152,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         224,
-        376,
+        367,
         168,
         140,
         hwnd,
@@ -2087,7 +2179,7 @@ fn create_controls(
         t(lang, "hide_adv_format"),
         BS_FLAT | ST_TABSTOP,
         m,
-        401,
+        392,
         320,
         19,
         hwnd,
@@ -2099,7 +2191,7 @@ fn create_controls(
         t(lang, "quick_format"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
         m,
-        426,
+        417,
         w,
         19,
         hwnd,
@@ -2112,7 +2204,7 @@ fn create_controls(
         t(lang, "extended_label"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
         m,
-        445,
+        436,
         w,
         19,
         hwnd,
@@ -2125,7 +2217,7 @@ fn create_controls(
         t(lang, "bad_blocks"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
         m,
-        464,
+        455,
         196,
         19,
         hwnd,
@@ -2137,7 +2229,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         224,
-        464,
+        455,
         168,
         140,
         hwnd,
@@ -2158,7 +2250,7 @@ fn create_controls(
         t(lang, "verify_select"),
         ST_LEFT,
         m,
-        489,
+        480,
         w,
         14,
         hwnd,
@@ -2166,7 +2258,7 @@ fn create_controls(
         font,
     );
     let danger = ctl(
-        "STATIC", "", ST_LEFT, m, 505, w, 48, hwnd, ID_DANGER, font_bold,
+        "STATIC", "", ST_LEFT, m, 496, w, DANGER_H, hwnd, ID_DANGER, font_bold,
     );
     unsafe {
         let _ = ShowWindow(danger, SW_HIDE);
@@ -2175,14 +2267,14 @@ fn create_controls(
 
     crate::startup::startup_log("create_controls: before progress bar");
     // Rufus READY bar is 17 px tall; the 19 px bar was 2 px too tall.
-    let progress = create_progress(hwnd, m, 559, w, 17);
+    let progress = create_progress(hwnd, m, PROGRESS_Y, w, 17);
     crate::startup::startup_log("create_controls: progress bar created");
     let start = ctl(
         "BUTTON",
         t(lang, "start"),
         BS_OWNERDRAW | ST_TABSTOP,
         217,
-        599,
+        START_Y,
         79,
         19,
         hwnd,
@@ -2194,7 +2286,7 @@ fn create_controls(
         t(lang, "cancel"),
         BS_OWNERDRAW | ST_TABSTOP,
         312,
-        599,
+        START_Y,
         79,
         19,
         hwnd,
@@ -2210,7 +2302,7 @@ fn create_controls(
         "◐",
         BS_PUSHBUTTON | ST_TABSTOP,
         m,
-        622,
+        ICON_ROW_Y,
         24,
         24,
         hwnd,
@@ -2222,7 +2314,7 @@ fn create_controls(
         "ⓘ",
         BS_PUSHBUTTON | ST_TABSTOP,
         46,
-        622,
+        ICON_ROW_Y,
         24,
         24,
         hwnd,
@@ -2234,7 +2326,7 @@ fn create_controls(
         "⚙",
         BS_PUSHBUTTON | ST_TABSTOP,
         78,
-        622,
+        ICON_ROW_Y,
         24,
         24,
         hwnd,
@@ -2246,7 +2338,7 @@ fn create_controls(
         "↻",
         BS_PUSHBUTTON | ST_TABSTOP,
         110,
-        622,
+        ICON_ROW_Y,
         24,
         24,
         hwnd,
@@ -2258,7 +2350,7 @@ fn create_controls(
         "💾",
         BS_PUSHBUTTON | ST_TABSTOP,
         142,
-        622,
+        ICON_ROW_Y,
         24,
         24,
         hwnd,
@@ -2270,7 +2362,7 @@ fn create_controls(
         GuiSpeedTestSpec::BUTTON_LABEL,
         BS_PUSHBUTTON | ST_TABSTOP,
         182,
-        622,
+        ICON_ROW_Y,
         92,
         24,
         hwnd,
@@ -2283,9 +2375,9 @@ fn create_controls(
         "",
         ES_LEFT | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ST_BORDER | ST_VSCROLL | ST_TABSTOP,
         m,
-        648,
+        LOG_Y,
         w,
-        28,
+        LOG_H,
         hwnd,
         ID_LOG,
         font_mono,
@@ -2295,7 +2387,7 @@ fn create_controls(
         "0 devices found • 00:00:00",
         ST_LEFT,
         m,
-        678,
+        STATUS_Y,
         w,
         14,
         hwnd,
@@ -2307,7 +2399,7 @@ fn create_controls(
         &format!("KalaBoot v{VERSION}  •  WCAG 2.2 AA  •  Gate: WCAG 2.2, APCA supplementary"),
         ST_LEFT,
         m,
-        694,
+        FOOTER_Y,
         w,
         14,
         hwnd,
@@ -2778,7 +2870,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 let mut g = app_lock();
                 g.font = make_font(false, -12);
                 g.font_bold = make_font(true, -12);
-                g.font_title = make_font(true, -24);
+                g.font_title = make_font(true, -22);
                 g.font_subtitle = make_font(false, -14);
                 g.font_symbol = make_font_symbol(false, -12);
                 g.font_mono = make_font_mono(false, -12);
@@ -2893,21 +2985,22 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             // Separator under the header.
             let pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(theme.border)));
             let old_pen = SelectObject(hdc, pen);
-            let _ = MoveToEx(hdc, sx(14), sx(44), None);
-            let _ = LineTo(hdc, sx(392), sx(44));
+            let _ = MoveToEx(hdc, sx(14), sx(HEADER_SEP_Y), None);
+            let _ = LineTo(hdc, sx(392), sx(HEADER_SEP_Y));
             // Section-header dividers (Figma: label left, rule right):
             // a line from 8 px past the end of the header text to the
-            // right margin, vertically centred in the 23 px header row.
+            // right margin, vertically centred in the SECTION_H px
+            // header row.
             let old_font = SelectObject(hdc, font_bold);
             for (label, y) in [
                 (t(lang, "section_drive_properties"), 48),
-                (t(lang, "section_format_options"), 285),
+                (t(lang, "section_format_options"), 279),
             ] {
                 let w = wide(label);
                 let mut size = SIZE::default();
                 if unsafe { GetTextExtentPoint32W(hdc, &w[..w.len() - 1], &mut size) }.as_bool() {
-                    let _ = MoveToEx(hdc, sx(14) + size.cx + sx(8), sx(y + 11), None);
-                    let _ = LineTo(hdc, sx(392), sx(y + 11));
+                    let _ = MoveToEx(hdc, sx(14) + size.cx + sx(8), sx(y + 10), None);
+                    let _ = LineTo(hdc, sx(392), sx(y + 10));
                 }
             }
             SelectObject(hdc, old_font);
@@ -3951,22 +4044,50 @@ fn apply_theme() {
 /// the primary screen so a position saved on a removed monitor never
 /// strands the window off-screen. Returns whether the window was
 /// maximised when it was saved.
+///
+/// The saved rect can be stale — taller (or wider) than the current
+/// layout, e.g. 753 px saved before the fit fix, or 580×1120 from the
+/// old default. Its height is capped at the fitted layout height and
+/// its width at WIN_W, so a stale save can never resurrect a window
+/// taller than the work area. A rect that had to move or shrink is
+/// re-centred in the work area instead of being left stuck at the
+/// top (y=0); a saved position that still fits is kept as-is.
 fn apply_saved_placement(hwnd: HWND) -> bool {
     let Some(p) = crate::uia::load_window_placement() else {
         return false;
     };
-    let (cx, cy) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
-    let rect = crate::uia::clamp_to_screen(p.rect(), crate::uia::Rect::new(0, 0, cx, cy));
+    let wa = crate::winutil::work_area();
+    let wa_rect = crate::uia::Rect::new(wa.left, wa.top, wa.right - wa.left, wa.bottom - wa.top);
+    let (outer_h, _) = fitted_layout(app_lock().danger_visible);
+    let max_h_px = crate::winutil::sx(outer_h);
+    let max_w_px = crate::winutil::sx(WIN_W);
+    let mut rect = p.rect();
+    let mut changed = false;
+    if rect.height() > max_h_px {
+        rect = crate::uia::Rect::new(rect.left, rect.top, rect.width(), max_h_px);
+        changed = true;
+    }
+    if rect.width() > max_w_px {
+        rect = crate::uia::Rect::new(rect.left, rect.top, max_w_px, rect.height());
+        changed = true;
+    }
+    let clamped = crate::uia::clamp_to_screen(rect, wa_rect);
+    if clamped.left != rect.left
+        || clamped.top != rect.top
+        || clamped.width() != rect.width()
+        || clamped.height() != rect.height()
+    {
+        changed = true;
+    }
+    let (x, y, w, h) = if changed {
+        let (cx, cy) =
+            crate::uia::center_position(Some(wa_rect), 0, 0, clamped.width(), clamped.height());
+        (cx, cy, clamped.width(), clamped.height())
+    } else {
+        (clamped.left, clamped.top, clamped.width(), clamped.height())
+    };
     unsafe {
-        let _ = SetWindowPos(
-            hwnd,
-            None,
-            rect.left,
-            rect.top,
-            rect.width(),
-            rect.height(),
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        );
+        let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     }
     p.maximized
 }
@@ -4137,5 +4258,48 @@ pub fn run() -> i32 {
             DispatchMessageW(&msg);
         }
         msg.wParam.0 as i32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Compile-time layout invariants: if a control moves and the
+    // chain no longer adds up, the build fails here instead of the
+    // footer sliding behind the taskbar at runtime. (Plain `assert!`
+    // in a test would trip clippy's `assertions_on_constants` —
+    // these are constant by design, so they live in a const block.)
+    const _: () = {
+        // Bottom chain: the gaps between log, status and footer, and
+        // the footer to the window bottom (WIN_H is derived from
+        // this chain, so these also pin the window height).
+        assert!(STATUS_Y == LOG_Y + LOG_H + 2);
+        assert!(FOOTER_Y == STATUS_Y + 14 + 2);
+        // Collapsed (danger hidden) height, and both states fit a
+        // 768 px screen's work area (~728 px).
+        assert!(DANGER_SLOT == DANGER_H + 6);
+        assert!(WIN_H - DANGER_SLOT == 666);
+        assert!(WIN_H <= 720);
+        assert!(WIN_H <= 728);
+        assert!(WIN_H - DANGER_SLOT <= 728);
+        // Header text must not touch: the title rect ends where the
+        // subtitle rect starts, and the subtitle ends above the
+        // header separator (the old −24 px title's glyphs sat on
+        // the subtitle and the subtitle sat on the separator).
+        assert!(TITLE_Y + TITLE_H <= SUBTITLE_Y);
+        assert!(SUBTITLE_Y + SUBTITLE_H < HEADER_SEP_Y);
+        assert!(HEADER_SEP_Y == 44);
+    };
+
+    /// The work-area shrink only ever takes from the log, never more
+    /// than the log can give, and never on a tall enough screen.
+    #[test]
+    fn shrink_for_only_takes_from_the_log() {
+        assert_eq!(shrink_for(716, 728), 0);
+        assert_eq!(shrink_for(716, 714), 2);
+        assert_eq!(shrink_for(716, 712), 4);
+        assert_eq!(shrink_for(716, 700), LOG_H - LOG_MIN_H);
+        assert_eq!(shrink_for(666, 728), 0);
     }
 }
