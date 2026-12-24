@@ -85,7 +85,7 @@ use crate::theme::{
 use crate::uia::{self, UiaControlKind};
 use crate::winutil::{
     checkbox_checked, combo_add, combo_get, combo_set, ctl, delete_font, get_text, hinstance,
-    make_font, pcw, set_checkbox, set_text, wide, ST_BORDER, ST_LEFT, ST_RIGHT, ST_TABSTOP,
+    make_font, pcw, set_checkbox, set_text, sx, wide, ST_BORDER, ST_LEFT, ST_RIGHT, ST_TABSTOP,
     ST_VSCROLL,
 };
 use crate::wue_ext;
@@ -159,8 +159,14 @@ const WM_GETOBJECT: u32 = 61;
 const PBM_GETPOS: u32 = 1032;
 
 const TIMER_ID: usize = 1;
-const WIN_W: i32 = 580;
-const WIN_H: i32 = 1120;
+// Main window (outer) size — Rufus `IDD_DIALOG` 232×326 DLU, dialog
+// font Segoe UI Symbol 9pt (base unit X=7, Y=15 @96 DPI: px =
+// DLU_x × 7/4, py = DLU_y × 15/8), so the client is 406×611 px
+// @100% and the outer frame is ≈ 422×650. The 665 px shown client
+// below is Rufus 611 + the 54 px danger slot (hidden by default);
+// `layout_dynamic` collapses it back to 611 (outer 650).
+const WIN_W: i32 = 422;
+const WIN_H: i32 = 704;
 
 // ---------------------------------------------------------------------------
 // Shared state
@@ -1337,8 +1343,9 @@ fn layout_dynamic() {
         let g = app_lock();
         (g.danger_visible, g.hwnd)
     };
-    // Danger visible → full height; hidden → 62 px shorter.
-    let shift: i32 = if danger { 0 } else { -62 };
+    // Danger visible → full height; hidden → 54 px shorter (danger
+    // slot 48 px + 6 px gap).
+    let shift: i32 = if danger { 0 } else { -54 };
     let g = app_lock();
     let Some(hd) = g.handles.as_ref() else { return };
     // BUG FIX (Wine repro): this used to pass x=0 without
@@ -1346,27 +1353,37 @@ fn layout_dynamic() {
     // CANCEL and all four icon-row buttons to x=0 — they piled on
     // top of each other and START vanished under CANCEL. Only the
     // Y position moves here; X must stay where `create_controls`
-    // put the control.
+    // put the control. `y` is a 96-DPI value, scaled here.
     let move_to = |hwnd: HWND, y: i32| unsafe {
         let _ = SetWindowPos(
             hwnd,
             HWND::default(),
             0,
-            y,
+            sx(y),
             0,
             0,
             SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOMOVE,
         );
     };
-    move_to(hd.progress, 772 + shift);
-    move_to(hd.start, 828 + shift);
-    move_to(hd.cancel, 828 + shift);
-    move_to(hd.log, 932 + shift);
-    move_to(hd.status_line, 1036 + shift);
-    move_to(hd.footer, 1058 + shift);
-    for id in [ID_THEME_BTN, ID_INFO_BTN, ID_SETTINGS_BTN, ID_REFRESH_BTN] {
+    move_to(hd.progress, 508 + shift);
+    move_to(hd.start, 550 + shift);
+    move_to(hd.cancel, 550 + shift);
+    move_to(hd.log, 599 + shift);
+    move_to(hd.status_line, 629 + shift);
+    move_to(hd.footer, 645 + shift);
+    // The icon row moves too — all six buttons, including save-log
+    // and speed-test (they were missing here, so they stayed behind
+    // when the window collapsed).
+    for id in [
+        ID_THEME_BTN,
+        ID_INFO_BTN,
+        ID_SETTINGS_BTN,
+        ID_REFRESH_BTN,
+        ID_SAVE_LOG_BTN,
+        ID_SPEED_TEST,
+    ] {
         if let Ok(btn) = unsafe { GetDlgItem(g.hwnd, id as i32) } {
-            move_to(btn, 888 + shift);
+            move_to(btn, 573 + shift);
         }
     }
     unsafe {
@@ -1376,8 +1393,8 @@ fn layout_dynamic() {
             HWND::default(),
             0,
             0,
-            WIN_W,
-            WIN_H + shift,
+            sx(WIN_W),
+            sx(WIN_H + shift),
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
         let _ = InvalidateRect(hwnd, None, TRUE);
@@ -1664,20 +1681,31 @@ fn create_controls(
     let font_bold = fonts.1;
     let font_title = fonts.2;
     let font_subtitle = fonts.3;
-    let m = 28;
-    let w = 524;
+    // Rufus `IDD_DIALOG` geometry (see docs/rufus-original-sizes.md):
+    // dialog font Segoe UI Symbol 9pt → base unit X=7, Y=15 @96 DPI,
+    // px = DLU_x × 7/4, py = DLU_y × 15/8. Client 406×611 px @100%.
+    // Margins 14 px, label→field gap 2 px, field→label gap 6 px,
+    // checkbox pitch 19 px, half-column width 168 px, right column
+    // x=224 (gap 42 px). KalaBoot keeps its own 44 px crow header
+    // above the Rufus body, the full-width Device/Image combos and
+    // the icon row + log + status + footer below the buttons; the
+    // danger slot (48 px + 6 px gap) is hidden by default and
+    // `layout_dynamic` collapses it.
+    let m = 14;
+    let w = 378;
 
+    // Crow header (44 px): crow 12..68, title to its right.
     ctl(
-        "STATIC", "KalaBoot", ST_LEFT, 150, 18, 300, 46, hwnd, ID_TITLE, font_title,
+        "STATIC", "KalaBoot", ST_LEFT, 78, 3, 220, 26, hwnd, ID_TITLE, font_title,
     );
     ctl(
         "STATIC",
         t(lang, "subtitle"),
         ST_LEFT,
-        152,
-        66,
-        300,
-        24,
+        80,
+        30,
+        240,
+        14,
         hwnd,
         ID_SUBTITLE,
         font_subtitle,
@@ -1686,10 +1714,10 @@ fn create_controls(
         "STATIC",
         &format!("v{VERSION}"),
         ST_RIGHT,
-        470,
-        26,
-        82,
-        22,
+        318,
+        10,
+        74,
+        16,
         hwnd,
         ID_VERSION,
         font,
@@ -1700,9 +1728,9 @@ fn create_controls(
         &locale.text("device"),
         ST_LEFT,
         m,
-        132,
-        200,
-        20,
+        52,
+        168,
+        15,
         hwnd,
         0,
         font,
@@ -1712,7 +1740,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        154,
+        69,
         w,
         140,
         hwnd,
@@ -1726,9 +1754,9 @@ fn create_controls(
         &locale.text("boot_selection"),
         ST_LEFT,
         m,
-        198,
-        200,
-        20,
+        94,
+        168,
+        15,
         hwnd,
         0,
         font,
@@ -1738,8 +1766,8 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        220,
-        424,
+        111,
+        259,
         140,
         hwnd,
         ID_BOOT,
@@ -1751,10 +1779,10 @@ fn create_controls(
         "BUTTON",
         t(lang, "select"),
         BS_PUSHBUTTON | ST_TABSTOP,
-        460,
-        220,
-        92,
-        32,
+        315,
+        111,
+        79,
+        19,
         hwnd,
         ID_SELECT,
         font_bold,
@@ -1766,9 +1794,9 @@ fn create_controls(
         t(lang, "image_option"),
         ST_LEFT,
         m,
-        264,
-        200,
-        20,
+        136,
+        168,
+        15,
         hwnd,
         0,
         font,
@@ -1778,7 +1806,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        286,
+        153,
         w,
         140,
         hwnd,
@@ -1795,9 +1823,9 @@ fn create_controls(
         &locale.text("partition_scheme"),
         ST_LEFT,
         m,
-        330,
-        240,
-        20,
+        178,
+        168,
+        15,
         hwnd,
         0,
         font,
@@ -1806,10 +1834,10 @@ fn create_controls(
         "STATIC",
         &locale.text("target_system"),
         ST_LEFT,
-        292,
-        330,
-        260,
-        20,
+        224,
+        178,
+        168,
+        15,
         hwnd,
         0,
         font,
@@ -1819,8 +1847,8 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        352,
-        240,
+        195,
+        168,
         140,
         hwnd,
         ID_PARTITION,
@@ -1833,9 +1861,9 @@ fn create_controls(
         "COMBOBOX",
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
-        292,
-        352,
-        260,
+        224,
+        195,
+        168,
         140,
         hwnd,
         ID_TARGET,
@@ -1852,9 +1880,9 @@ fn create_controls(
         t(lang, "show_adv_drive"),
         BS_FLAT | ST_TABSTOP,
         m,
-        396,
+        220,
         300,
-        24,
+        19,
         hwnd,
         ID_ADV_DRIVE,
         font,
@@ -1864,9 +1892,9 @@ fn create_controls(
         "",
         ST_LEFT,
         m,
-        424,
+        241,
         w,
-        20,
+        15,
         hwnd,
         ID_ADV_DRIVE_INFO,
         font,
@@ -1881,9 +1909,9 @@ fn create_controls(
         &locale.text("volume_label"),
         ST_LEFT,
         m,
-        448,
-        200,
-        20,
+        262,
+        168,
+        15,
         hwnd,
         0,
         font,
@@ -1893,9 +1921,9 @@ fn create_controls(
         "WINDOWS11_23H2",
         ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ST_TABSTOP,
         m,
-        470,
+        279,
         w,
-        32,
+        19,
         hwnd,
         ID_VOLUME_LABEL,
         font,
@@ -1907,9 +1935,9 @@ fn create_controls(
         &locale.text("file_system"),
         ST_LEFT,
         m,
-        514,
-        240,
-        20,
+        308,
+        168,
+        15,
         hwnd,
         0,
         font,
@@ -1918,10 +1946,10 @@ fn create_controls(
         "STATIC",
         &locale.text("cluster_size"),
         ST_LEFT,
-        292,
-        514,
-        260,
-        20,
+        224,
+        308,
+        168,
+        15,
         hwnd,
         0,
         font,
@@ -1931,8 +1959,8 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        536,
-        240,
+        325,
+        168,
         140,
         hwnd,
         ID_FILE_SYSTEM,
@@ -1946,9 +1974,9 @@ fn create_controls(
         "COMBOBOX",
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
-        292,
-        536,
-        260,
+        224,
+        325,
+        168,
         140,
         hwnd,
         ID_CLUSTER,
@@ -1974,9 +2002,9 @@ fn create_controls(
         t(lang, "hide_adv_format"),
         BS_FLAT | ST_TABSTOP,
         m,
-        580,
+        350,
         320,
-        24,
+        19,
         hwnd,
         ID_ADV_FORMAT,
         font,
@@ -1986,9 +2014,9 @@ fn create_controls(
         t(lang, "quick_format"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
         m,
-        612,
-        200,
-        24,
+        375,
+        w,
+        19,
         hwnd,
         ID_QUICK_FORMAT,
         font,
@@ -1998,10 +2026,10 @@ fn create_controls(
         "BUTTON",
         t(lang, "extended_label"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
-        240,
-        612,
-        312,
-        24,
+        m,
+        394,
+        w,
+        19,
         hwnd,
         ID_EXTENDED_LABEL,
         font,
@@ -2012,9 +2040,9 @@ fn create_controls(
         t(lang, "bad_blocks"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
         m,
-        644,
-        250,
-        24,
+        413,
+        196,
+        19,
         hwnd,
         ID_BAD_BLOCKS,
         font,
@@ -2023,9 +2051,9 @@ fn create_controls(
         "COMBOBOX",
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
-        292,
-        644,
-        180,
+        224,
+        413,
+        168,
         140,
         hwnd,
         ID_BAD_PASSES,
@@ -2045,15 +2073,15 @@ fn create_controls(
         t(lang, "verify_select"),
         ST_LEFT,
         m,
-        686,
+        438,
         w,
-        20,
+        14,
         hwnd,
         ID_VERIFY,
         font,
     );
     let danger = ctl(
-        "STATIC", "", ST_LEFT, m, 710, w, 52, hwnd, ID_DANGER, font_bold,
+        "STATIC", "", ST_LEFT, m, 454, w, 48, hwnd, ID_DANGER, font_bold,
     );
     unsafe {
         let _ = ShowWindow(danger, SW_HIDE);
@@ -2061,16 +2089,16 @@ fn create_controls(
     crate::startup::startup_log("create_controls: verify/danger done");
 
     crate::startup::startup_log("create_controls: before progress bar");
-    let progress = create_progress(hwnd, m, 772, w, 40);
+    let progress = create_progress(hwnd, m, 508, w, 19);
     crate::startup::startup_log("create_controls: progress bar created");
     let start = ctl(
         "BUTTON",
         t(lang, "start"),
         BS_OWNERDRAW | ST_TABSTOP,
-        m,
-        828,
-        240,
-        44,
+        217,
+        550,
+        79,
+        19,
         hwnd,
         ID_START,
         font_bold,
@@ -2080,9 +2108,9 @@ fn create_controls(
         t(lang, "cancel"),
         BS_OWNERDRAW | ST_TABSTOP,
         312,
-        828,
-        240,
-        44,
+        550,
+        79,
+        19,
         hwnd,
         ID_CANCEL,
         font_bold,
@@ -2094,9 +2122,9 @@ fn create_controls(
         "◐",
         BS_PUSHBUTTON | ST_TABSTOP,
         m,
-        888,
-        32,
-        32,
+        573,
+        24,
+        24,
         hwnd,
         ID_THEME_BTN,
         font,
@@ -2105,10 +2133,10 @@ fn create_controls(
         "BUTTON",
         "i",
         BS_PUSHBUTTON | ST_TABSTOP,
-        68,
-        888,
-        32,
-        32,
+        46,
+        573,
+        24,
+        24,
         hwnd,
         ID_INFO_BTN,
         font,
@@ -2117,10 +2145,10 @@ fn create_controls(
         "BUTTON",
         "⚙",
         BS_PUSHBUTTON | ST_TABSTOP,
-        108,
-        888,
-        32,
-        32,
+        78,
+        573,
+        24,
+        24,
         hwnd,
         ID_SETTINGS_BTN,
         font,
@@ -2129,10 +2157,10 @@ fn create_controls(
         "BUTTON",
         "↻",
         BS_PUSHBUTTON | ST_TABSTOP,
-        148,
-        888,
-        32,
-        32,
+        110,
+        573,
+        24,
+        24,
         hwnd,
         ID_REFRESH_BTN,
         font,
@@ -2141,10 +2169,10 @@ fn create_controls(
         "BUTTON",
         "💾",
         BS_PUSHBUTTON | ST_TABSTOP,
-        188,
-        888,
-        32,
-        32,
+        142,
+        573,
+        24,
+        24,
         hwnd,
         ID_SAVE_LOG_BTN,
         font,
@@ -2153,10 +2181,10 @@ fn create_controls(
         "BUTTON",
         GuiSpeedTestSpec::BUTTON_LABEL,
         BS_PUSHBUTTON | ST_TABSTOP,
-        228,
-        888,
+        182,
+        573,
         92,
-        32,
+        24,
         hwnd,
         ID_SPEED_TEST,
         font,
@@ -2167,9 +2195,9 @@ fn create_controls(
         "",
         ES_LEFT | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ST_BORDER | ST_VSCROLL | ST_TABSTOP,
         m,
-        932,
+        599,
         w,
-        96,
+        28,
         hwnd,
         ID_LOG,
         font,
@@ -2179,9 +2207,9 @@ fn create_controls(
         "0 devices found • 00:00:00",
         ST_LEFT,
         m,
-        1036,
+        629,
         w,
-        20,
+        14,
         hwnd,
         ID_STATUS_LINE,
         font,
@@ -2191,9 +2219,9 @@ fn create_controls(
         &format!("KalaBoot v{VERSION}  •  WCAG 2.2 AA  •  Gate: WCAG 2.2, APCA supplementary"),
         ST_LEFT,
         m,
-        1058,
+        645,
         w,
-        20,
+        14,
         hwnd,
         ID_FOOTER,
         font,
@@ -2254,10 +2282,10 @@ fn create_progress(parent: HWND, x: i32, y: i32, w: i32, h: i32) -> HWND {
             pcw(&cls),
             pcw(&wide("READY")),
             WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
-            x,
-            y,
-            w,
-            h,
+            sx(x),
+            sx(y),
+            sx(w),
+            sx(h),
             parent,
             HMENU(ID_PROGRESS as usize as *mut c_void),
             hinstance(),
@@ -2316,7 +2344,7 @@ unsafe fn progress_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
             SetTextColor(hdc, COLORREF(colorref(text_colour)));
             SetBkMode(hdc, TRANSPARENT);
             let font = CreateFontW(
-                -17,
+                sx(-12),
                 0,
                 0,
                 0,
@@ -2391,28 +2419,50 @@ unsafe fn draw_crow_inner(hdc: HDC, theme: Theme) {
     let old = SelectObject(hdc, brush);
     let pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(theme.logo)));
     let old_pen = SelectObject(hdc, pen);
-    // Body.
-    let _ = Ellipse(hdc, 28, 34, 118, 78);
+    // Body — horizontal ellipse, tail on the left, head on the right.
+    // Whole crow is 56×26 px at 100% (x 12..68, y 8..34): it sits left
+    // of the title in the 44 px header, vertically centred, never
+    // overlapping it (title starts at x=78). Coordinates are 96-DPI
+    // values, scaled with `sx` like every other rect.
+    let _ = Ellipse(hdc, sx(18), sx(16), sx(54), sx(34));
     // Head.
-    let _ = Ellipse(hdc, 96, 22, 132, 56);
+    let _ = Ellipse(hdc, sx(44), sx(8), sx(60), sx(23));
     // Beak.
     let beak = [
-        windows::Win32::Foundation::POINT { x: 128, y: 32 },
-        windows::Win32::Foundation::POINT { x: 152, y: 40 },
-        windows::Win32::Foundation::POINT { x: 128, y: 48 },
+        windows::Win32::Foundation::POINT {
+            x: sx(58),
+            y: sx(12),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(68),
+            y: sx(16),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(58),
+            y: sx(20),
+        },
     ];
     let _ = Polygon(hdc, &beak);
     // Tail.
     let tail = [
-        windows::Win32::Foundation::POINT { x: 30, y: 44 },
-        windows::Win32::Foundation::POINT { x: 6, y: 30 },
-        windows::Win32::Foundation::POINT { x: 10, y: 62 },
+        windows::Win32::Foundation::POINT {
+            x: sx(20),
+            y: sx(22),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(12),
+            y: sx(14),
+        },
+        windows::Win32::Foundation::POINT {
+            x: sx(14),
+            y: sx(30),
+        },
     ];
     let _ = Polygon(hdc, &tail);
     // Eye (background colour, so it reads as a hole).
     let eye_brush = CreateSolidBrush(COLORREF(colorref(theme.bg)));
     SelectObject(hdc, eye_brush);
-    let _ = Ellipse(hdc, 110, 32, 118, 40);
+    let _ = Ellipse(hdc, sx(50), sx(12), sx(54), sx(16));
     let _ = DeleteObject(eye_brush);
     SelectObject(hdc, old_pen);
     let _ = DeleteObject(pen);
@@ -2504,10 +2554,10 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             // before it ever appears.
             let (fonts, lang, locale) = {
                 let mut g = app_lock();
-                g.font = make_font(false, -15);
-                g.font_bold = make_font(true, -15);
-                g.font_title = make_font(true, -34);
-                g.font_subtitle = make_font(false, -17);
+                g.font = make_font(false, -12);
+                g.font_bold = make_font(true, -12);
+                g.font_title = make_font(true, -24);
+                g.font_subtitle = make_font(false, -14);
                 g.bg_brush = CreateSolidBrush(COLORREF(colorref(g.theme.bg)));
                 g.field_brush = CreateSolidBrush(COLORREF(colorref(g.theme.field)));
                 g.danger_brush = CreateSolidBrush(COLORREF(colorref(KB_DANGER)));
@@ -2609,8 +2659,8 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             // Separator under the header.
             let pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(theme.border)));
             let old_pen = SelectObject(hdc, pen);
-            let _ = MoveToEx(hdc, 28, 118, None);
-            let _ = LineTo(hdc, 552, 118);
+            let _ = MoveToEx(hdc, sx(14), sx(44), None);
+            let _ = LineTo(hdc, sx(392), sx(44));
             SelectObject(hdc, old_pen);
             let _ = DeleteObject(pen);
             let _ = EndPaint(hwnd, &ps);
@@ -3675,8 +3725,10 @@ pub fn run() -> i32 {
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            WIN_W,
-            WIN_H,
+            // 96-DPI outer size, scaled to the real DPI (Rufus
+            // `fScale`): ~950 px wide on the user's ~234% display.
+            sx(WIN_W),
+            sx(WIN_H),
             HWND::default(),
             HMENU::default(),
             hinstance(),

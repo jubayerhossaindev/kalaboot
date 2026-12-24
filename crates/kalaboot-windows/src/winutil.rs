@@ -12,6 +12,7 @@ use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateFontW, DeleteObject, HFONT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{BST_CHECKED, BST_UNCHECKED};
+use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, GetWindowTextLengthW, GetWindowTextW, SendMessageW, SetWindowTextW,
     BM_GETCHECK, BM_SETCHECK, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, HMENU, WINDOW_EX_STYLE,
@@ -37,11 +38,48 @@ pub fn hinstance() -> HINSTANCE {
     unsafe { GetModuleHandleW(None).unwrap_or_default().into() }
 }
 
+/// DPI scale factor (Rufus `fScale` = LOGPIXELSX / 96).
+///
+/// The layout is written in 96-DPI pixels — every rect in `app.rs` /
+/// `dialogs.rs` is the Rufus DLU→px conversion at 100% (see
+/// docs/rufus-original-sizes.md). At runtime every coordinate and font
+/// height is multiplied by this factor, so on the user's ~234% display
+/// the main window is ~950 px wide like Rufus instead of 422 px.
+/// The process is per-monitor-V2 DPI aware (`app::run()`), so Windows
+/// does NOT bitmap-scale the window; the factor comes from the real
+/// system DPI. 1.0 at 96 DPI.
+///
+/// NOTE: this is the *system* DPI at startup. If the window is dragged
+/// to a monitor with a different DPI, `WM_DPICHANGED` re-layout is
+/// still TODO — the window keeps its startup scale until then.
+static DPI_SCALE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+
+/// Current DPI scale factor (1.0 at 100%).
+pub fn dpi_scale() -> f32 {
+    *DPI_SCALE.get_or_init(|| {
+        let dpi = unsafe { GetDpiForSystem() };
+        if dpi == 0 {
+            1.0
+        } else {
+            dpi as f32 / 96.0
+        }
+    })
+}
+
+/// Scale a 96-DPI pixel value to the current DPI (rounds to whole px).
+/// Negative values (font heights) scale the same way.
+pub fn sx(v: i32) -> i32 {
+    (v as f32 * dpi_scale()).round() as i32
+}
+
 /// Create one child control (`WS_CHILD | WS_VISIBLE`) and apply `font`.
 /// Shared by the main window (`app.rs`) and the dialogs (`dialogs.rs`).
 /// 10 parameters because that is what Win32 control creation takes
 /// (class, text, style, x, y, w, h, parent, id, font); grouping them
 /// would churn every call site for no gain.
+///
+/// `x`/`y`/`w`/`h` are 96-DPI pixels and are scaled to the current DPI
+/// here (`sx`), so every call site stays in the 100% layout.
 #[allow(clippy::too_many_arguments)]
 pub fn ctl(
     class: &str,
@@ -63,10 +101,10 @@ pub fn ctl(
             pcw(&cls),
             pcw(&txt),
             WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | style as u32),
-            x,
-            y,
-            w,
-            h,
+            sx(x),
+            sx(y),
+            sx(w),
+            sx(h),
             parent,
             HMENU(id as usize as *mut c_void),
             hinstance(),
@@ -160,12 +198,14 @@ pub fn set_font(hwnd: HWND, font: HFONT) {
     }
 }
 
-/// Segoe UI, the Windows UI font. `height` is a negative logical height.
+/// Segoe UI, the Windows UI font. `height` is a negative logical height
+/// in 96-DPI pixels; it is scaled to the current DPI here (`sx`), so
+/// call sites stay in the 100% layout.
 pub fn make_font(bold: bool, height: i32) -> HFONT {
     let name = wide("Segoe UI");
     unsafe {
         CreateFontW(
-            height,
+            sx(height),
             0,
             0,
             0,

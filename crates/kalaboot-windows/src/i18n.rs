@@ -296,6 +296,16 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::Bn, "update_yes") => "হ্যাঁ",
         (Lang::En, "update_no") => "No",
         (Lang::Bn, "update_no") => "না",
+        // "Settings" groupbox title in the update dialog (Rufus
+        // `IDS_UPDATE_SETTINGS_GRP`).
+        (Lang::En, "update_settings_group") => "Settings",
+        (Lang::Bn, "update_settings_group") => "সেটিংস",
+        // Policy box of the update dialog (Rufus `IDD_UPDATE_POLICY`
+        // `IDC_POLICY`): what the update check does. The check only
+        // downloads the small version file at kalaboot.org and compares
+        // it with the running version — no personal information is sent.
+        (Lang::En, "update_policy_text") => "KalaBoot can check for new versions at kalaboot.org. The check downloads a small version file and compares it with the version you are running. No personal information is sent, and the check only runs as often as you choose below.",
+        (Lang::Bn, "update_policy_text") => "KalaBoot kalaboot.org থেকে নতুন সংস্করণ পরীক্ষা করতে পারে। এই পরীক্ষায় একটি ছোট সংস্করণ ফাইল ডাউনলোড করে বর্তমান সংস্করণের সঙ্গে তুলনা করা হয়। কোনো ব্যক্তিগত তথ্য পাঠানো হয় না, এবং নিচে নির্বাচিত সময় অনুযায়ীই শুধু পরীক্ষা চলে।",
         (Lang::En, "fido_title") => "FIDO — Windows ISO download",
         (Lang::Bn, "fido_title") => "FIDO — Windows ISO ডাউনলোড",
         (Lang::En, "fido_unavailable") => {
@@ -582,6 +592,8 @@ pub const ALL_KEYS: &[&str] = &[
     "update_monthly",
     "update_yes",
     "update_no",
+    "update_policy_text",
+    "update_settings_group",
     "fido_title",
     "fido_unavailable",
     "fido_downloading",

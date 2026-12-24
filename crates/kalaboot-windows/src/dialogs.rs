@@ -22,22 +22,23 @@ use kalaboot_core::ChecksumSet;
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
-    BOOL, COLORREF, FALSE, HINSTANCE, HWND, LPARAM, LRESULT, TRUE, WPARAM,
+    BOOL, COLORREF, FALSE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, TRUE, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, SetBkMode, SetTextColor, HBRUSH, HDC, HFONT, TRANSPARENT,
+    CreateSolidBrush, DeleteObject, FillRect, SetBkMode, SetTextColor, HBRUSH, HDC, HFONT,
+    TRANSPARENT,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetDlgItem, GetMessageW,
-    GetWindowLongPtrW, GetWindowRect, IsDialogMessageW, IsWindow, LoadCursorW, LoadIconW,
-    MessageBoxW, RegisterClassExW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
-    TranslateMessage, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST,
-    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, ES_MULTILINE, GWLP_USERDATA, HMENU, IDC_ARROW,
-    IDI_APPLICATION, MB_ICONWARNING, MSG, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN,
-    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_NCCREATE, WM_PAINT, WNDCLASSEXW, WS_CAPTION,
-    WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetDlgItem,
+    GetMessageW, GetWindowLongPtrW, GetWindowRect, IsDialogMessageW, IsWindow, LoadCursorW,
+    LoadIconW, MessageBoxW, RegisterClassExW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
+    TranslateMessage, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_GROUPBOX, BS_PUSHBUTTON,
+    CBS_DROPDOWNLIST, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, ES_MULTILINE, GWLP_USERDATA, HMENU,
+    IDC_ARROW, IDI_APPLICATION, MB_ICONWARNING, MSG, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN,
+    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_NCCREATE, WM_PAINT,
+    WNDCLASSEXW, WS_CAPTION, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_VISIBLE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{ES_AUTOHSCROLL, ES_LEFT, ES_READONLY};
 
@@ -53,7 +54,7 @@ use crate::theme::{colorref, Theme, ThemeMode, KB_DANGER, KB_WARNING, VERSION};
 use crate::uia::{build_language_menu_entries, show_language_menu};
 use crate::winutil::{
     checkbox_checked, combo_add, combo_get, combo_set, copy_to_clipboard, ctl, get_text, hinstance,
-    make_font, pcw, set_checkbox, wide, ST_BORDER, ST_LEFT, ST_TABSTOP, ST_VSCROLL,
+    make_font, pcw, set_checkbox, sx, wide, ST_BORDER, ST_LEFT, ST_TABSTOP, ST_VSCROLL,
 };
 
 const ID_OK: u32 = 1;
@@ -197,6 +198,18 @@ unsafe fn dialog_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     }
     let data = &mut *ptr;
     match msg {
+        WM_ERASEBKGND => {
+            // The dialog class has no background brush, so the default
+            // erase paints white — that is why the update dialog showed
+            // a white window behind dark controls. Fill with the
+            // dialog's theme background instead (matches what
+            // `WM_CTLCOLORSTATIC` returns for the labels).
+            let hdc = HDC(wparam.0 as *mut c_void);
+            let mut rc = RECT::default();
+            let _ = GetClientRect(hwnd, &mut rc);
+            let _ = FillRect(hdc, &rc, data.bg_brush);
+            LRESULT(1)
+        }
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN => {
             let hdc = HDC(wparam.0 as *mut c_void);
             let ctl_hwnd = HWND(lparam.0 as *mut c_void);
@@ -344,13 +357,15 @@ fn attach_tooltip(dlg: HWND, data: &mut DialogData, control_id: u32, message: &s
     if control.is_invalid() {
         return;
     }
-    // Dialogs are fixed-size; scale 1.0 gives the Rufus
-    // `150 * fScale` max tip width at 100% DPI.
+    // Tooltip max width is Rufus `150 * fScale` — the real DPI scale,
+    // so the tip is readable on high-DPI displays too.
     let spec = TooltipSpec {
         message: message.to_string(),
         duration_ms: -1,
     };
-    if let Ok(tip) = crate::dialogs_ext::create_tooltip(dlg, control, &spec, 1.0) {
+    if let Ok(tip) =
+        crate::dialogs_ext::create_tooltip(dlg, control, &spec, crate::winutil::dpi_scale())
+    {
         data.tip_hwnd = tip;
     }
 }
@@ -481,6 +496,8 @@ fn dialog_data_mut(dlg: HWND) -> Option<&'static mut DialogData> {
 
 fn open_dialog(parent: HWND, title: &str, w: i32, h: i32, data: DialogData) -> HWND {
     register_dialog_class();
+    // `w`/`h` are 96-DPI outer pixels, scaled to the current DPI.
+    let (w, h) = (sx(w), sx(h));
     let (x, y) = centre_over(parent, w, h);
     let cls = wide("KalaBootDialog");
     let ttl = wide(title);
@@ -583,8 +600,9 @@ fn new_dialog_data(kind: DialogKind, theme: Theme, parent: HWND, lang: Lang) -> 
             telemetry: false,
             result_ok: false,
             header_hwnd: HWND::default(),
-            font: make_font(false, -15),
-            font_bold: make_font(true, -15),
+            // Rufus dialog font: Segoe UI Symbol 9pt ≈ 12 px at 100%.
+            font: make_font(false, -12),
+            font_bold: make_font(true, -12),
             language_codes: Vec::new(),
             selection_opts: None,
             selection_result: SelectionResult::cancelled(),
@@ -1419,6 +1437,19 @@ pub fn show_list(
 /// (No / Yes), "Check now" button. Returns `true` on OK (the
 /// `policy` / `include_betas` / `check_now` out-params are updated);
 /// `false` on Cancel (out-params untouched).
+/// Update-policy dialog — Rufus `IDD_UPDATE_POLICY` 287×198 DLU
+/// → 502×371 px @100% (`UpdateCallback`, `stdlg.c`).
+///
+/// The old dialog (520×300, labels 120 px wide at 15 px font) clipped
+/// "Check for updates:" to "Check for", had no policy text and painted
+/// white behind dark controls. This rebuild follows the Rufus rects:
+/// policy box (79,15,413,248), Settings groupbox (79,272,289,86),
+/// labels 140 px wide, combos at x=233, Check-now groupbox
+/// (368,272,124,86) with Check Now (387,296,88,21) and Close
+/// (387,324,88,21). The Close button carries `ID_OK` (not
+/// `ID_CANCEL`) so the existing OK handler saves the choices — Rufus
+/// has no separate OK/Cancel here; closing the dialog applies the
+/// settings, and the window's ✕ (WM_CLOSE) discards them.
 pub fn show_update_policy(
     parent: HWND,
     theme: &Theme,
@@ -1430,32 +1461,62 @@ pub fn show_update_policy(
     let mut data = new_dialog_data(DialogKind::UpdatePolicy, *theme, parent, lang);
     data.update_policy = *policy;
     data.include_betas = *include_betas;
-    let dlg = open_dialog(parent, t(data.lang(), "update_title"), 520, 300, data);
+    let dlg = open_dialog(parent, t(data.lang(), "update_title"), 502, 371, data);
     if dlg.is_invalid() {
         return false;
     }
     let Some(d) = dialog_data_mut(dlg) else {
         return false;
     };
+    // Policy text — Rufus `IDC_POLICY` RichEdit (45,8,236,132 DLU);
+    // a plain read-only multiline EDIT, like the About dialog (no
+    // RichEdit anywhere in the GUI).
+    ctl(
+        "EDIT",
+        t(d.lang(), "update_policy_text"),
+        ES_LEFT | ES_MULTILINE | ES_READONLY | ST_BORDER | ST_VSCROLL,
+        79,
+        15,
+        413,
+        248,
+        dlg,
+        0,
+        d.font,
+    );
+    // Settings groupbox (45,145,165,46 DLU) with the two rows inside.
+    ctl(
+        "BUTTON",
+        t(d.lang(), "update_settings_group"),
+        BS_GROUPBOX | ST_TABSTOP,
+        79,
+        272,
+        289,
+        86,
+        dlg,
+        0,
+        d.font,
+    );
     ctl(
         "STATIC",
         t(d.lang(), "update_frequency"),
         ST_LEFT,
-        20,
-        20,
-        120,
-        22,
+        89,
+        296,
+        140,
+        19,
         dlg,
         0,
         d.font_bold,
     );
+    // Combo height is the dropdown height (120 px shows all four
+    // frequencies); the closed row is font-driven (~19 px).
     let freq = ctl(
         "COMBOBOX",
         "",
         CBS_DROPDOWNLIST | ST_TABSTOP,
-        150,
-        18,
-        200,
+        233,
+        296,
+        116,
         120,
         dlg,
         ID_UPDATE_FREQ,
@@ -1482,10 +1543,10 @@ pub fn show_update_policy(
         "STATIC",
         t(d.lang(), "update_include_betas"),
         ST_LEFT,
-        20,
-        60,
-        120,
-        22,
+        89,
+        324,
+        140,
+        19,
         dlg,
         0,
         d.font_bold,
@@ -1494,9 +1555,9 @@ pub fn show_update_policy(
         "COMBOBOX",
         "",
         CBS_DROPDOWNLIST | ST_TABSTOP,
-        150,
-        58,
-        200,
+        233,
+        324,
+        116,
         120,
         dlg,
         ID_UPDATE_BETAS,
@@ -1505,19 +1566,45 @@ pub fn show_update_policy(
     combo_add(betas, t(d.lang(), "update_no"));
     combo_add(betas, t(d.lang(), "update_yes"));
     combo_set(betas, if d.include_betas { 1 } else { 0 });
+    // Check-now groupbox (210,145,71,46 DLU); title empty, like Rufus.
+    ctl(
+        "BUTTON",
+        "",
+        BS_GROUPBOX | ST_TABSTOP,
+        368,
+        272,
+        124,
+        86,
+        dlg,
+        0,
+        d.font,
+    );
     ctl(
         "BUTTON",
         t(d.lang(), "update_check_now"),
         BS_PUSHBUTTON | ST_TABSTOP,
-        20,
-        104,
-        160,
-        32,
+        387,
+        296,
+        88,
+        21,
         dlg,
         ID_UPDATE_CHECK_NOW,
         d.font,
     );
-    ok_cancel(dlg, d, 220, t(d.lang(), "ok"));
+    // Close — Rufus `IDCANCEL` position (221,173,50,11 DLU), but with
+    // `ID_OK` so the OK handler saves the choices (see doc comment).
+    ctl(
+        "BUTTON",
+        t(d.lang(), "close"),
+        BS_PUSHBUTTON | ST_TABSTOP,
+        387,
+        324,
+        88,
+        21,
+        dlg,
+        ID_OK,
+        d.font_bold,
+    );
     let Some(out) = run_modal(parent, dlg) else {
         return false;
     };
