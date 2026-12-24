@@ -17146,10 +17146,13 @@ mod tests {
 
     #[test]
     fn locale_session_text_and_log() {
-        // Linux: `text` is `lookup_or_key` on Rufus keys.
+        // Rufus keys go through `rufus_text` on every platform:
+        // `text()` takes KalaBoot short keys ("device", "start") on
+        // Windows, so passing a Rufus key to it hits the missing-key
+        // fallback (debug_assert) there.
         let s = LocaleSession::from_code("en-US");
-        assert_eq!(s.text("IDS_DEVICE_TXT"), "Device");
-        assert_eq!(s.text("IDC_START"), "Start");
+        assert_eq!(s.rufus_text("IDS_DEVICE_TXT"), "Device");
+        assert_eq!(s.rufus_text("IDC_START"), "Start");
         assert_eq!(s.embedded_string_count(), 430);
         assert_eq!(
             LocaleSession::from_code("fr-FR").embedded_string_count(),
