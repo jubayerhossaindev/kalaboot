@@ -1,5 +1,5 @@
 //! Modal dialogs: WARNING, Windows User Experience, checksum, settings,
-//! About, license, selection, list, update policy.
+//! About, license, selection, list, update policy, new version, log.
 //! Windows-only (`cfg(windows)`).
 //!
 //! Every dialog is a small popup window with its own message loop; the
@@ -25,44 +25,68 @@ use windows::Win32::Foundation::{
     BOOL, COLORREF, FALSE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, TRUE, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, FillRect, SetBkMode, SetTextColor, HBRUSH, HDC, HFONT,
-    TRANSPARENT,
+    CreateSolidBrush, DeleteObject, DrawTextW, FillRect, InvalidateRect, SelectObject, SetBkMode,
+    SetTextColor, DT_LEFT, DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT, TRANSPARENT,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows::Win32::UI::Controls::Dialogs::{
+    GetSaveFileNameW, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+};
+use windows::Win32::UI::Controls::{
+    DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED, ODT_BUTTON,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, GetFocus, IsWindowEnabled, SetFocus, VK_RETURN,
+};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetDlgItem,
-    GetMessageW, GetWindowLongPtrW, GetWindowRect, IsDialogMessageW, IsWindow, LoadCursorW,
-    LoadIconW, MessageBoxW, RegisterClassExW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
-    TranslateMessage, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_GROUPBOX, BS_PUSHBUTTON,
-    CBS_DROPDOWNLIST, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, ES_MULTILINE, GWLP_USERDATA, HMENU,
-    IDC_ARROW, IDI_APPLICATION, MB_ICONWARNING, MSG, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN,
-    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_NCCREATE, WM_PAINT,
-    WNDCLASSEXW, WS_CAPTION, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_VISIBLE,
+    GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, IsDialogMessageW,
+    IsWindow, LoadCursorW, LoadIconW, MessageBoxW, RegisterClassExW, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage, BM_CLICK,
+    BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_GROUPBOX, BS_OWNERDRAW, CBS_DROPDOWNLIST, CS_HREDRAW,
+    CS_VREDRAW, CW_USEDEFAULT, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, ES_MULTILINE, GWLP_USERDATA,
+    GWL_STYLE, GW_CHILD, HMENU, IDC_ARROW, IDI_APPLICATION, MB_ICONWARNING, MSG, SW_SHOW, WM_CLOSE,
+    WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED,
+    WM_DRAWITEM, WM_ERASEBKGND, WM_KEYDOWN, WM_NCCREATE, WM_PAINT, WNDCLASSEXW, WS_CAPTION,
+    WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_VISIBLE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_READONLY,
 };
 
-use crate::darkmode_ext::{set_dark_mode_for_child, set_dark_mode_for_dlg};
+use crate::darkmode_ext::{set_dark_mode_for_child, set_dark_mode_for_dlg, set_kb_theme};
 use crate::dialogs_ext::{
-    about_info, selection_bitmask, SelectionOptions, SelectionResult, TooltipSpec, UpdatePolicy,
-    KALABOOT_URL,
+    about_info, dlu_x_to_px, dlu_y_to_px, load_warning_suppressed, save_warning_suppressed,
+    selection_bitmask, SelectionOptions, SelectionResult, TooltipSpec, UpdatePolicy, KALABOOT_URL,
 };
 use crate::i18n::{t, Lang};
 use crate::locales::LOCALES;
 use crate::state::{DiskView, WueOptions};
-use crate::theme::{colorref, Theme, ThemeMode, KB_DANGER, KB_WARNING, VERSION};
+use crate::theme::{colorref, Theme, ThemeMode, VERSION};
 use crate::uia::{build_language_menu_entries, show_language_menu};
 use crate::winutil::{
-    checkbox_checked, combo_add, combo_get, combo_set, copy_to_clipboard, ctl, dpi_scale, get_text,
-    hinstance, make_font, make_font_mono, make_font_symbol, pcw, set_checkbox, sx, wide, ST_BORDER,
-    ST_LEFT, ST_TABSTOP, ST_VSCROLL,
+    checkbox_checked, combo_add, combo_get, combo_set, copy_to_clipboard, ctl, dpi_scale,
+    draw_modern_button, draw_modern_check_box, get_text, handle_dpi_changed, hinstance, make_font,
+    make_font_mono, make_font_symbol, pcw, set_checkbox, set_text, sx, wide, ControlVisualState,
+    ST_BORDER, ST_LEFT, ST_TABSTOP, ST_VSCROLL,
 };
 
 const ID_OK: u32 = 1;
 const ID_CANCEL: u32 = 2;
 const ID_COPY_SHA256: u32 = 3;
+/// Warning dialog "Do not show this message again" checkbox
+/// (owner-drawn — see `paint_warning_checkbox`).
+const ID_WARNING_DONT_SHOW: u32 = 4;
+/// Checksum dialog note static (copy feedback is written here).
+const ID_CHECKSUM_NOTE: u32 = 5;
+/// Log dialog: the log edit, Clear and Save buttons.
+const ID_LOG_EDIT: u32 = 6;
+const ID_LOG_CLEAR: u32 = 7;
+const ID_LOG_SAVE: u32 = 8;
+/// New-version dialog: the website link static and the download
+/// progress bar.
+const ID_NEWVER_URL: u32 = 9;
+const ID_NEWVER_PROGRESS: u32 = 17;
 const ID_WUE_BYPASS: u32 = 10;
 const ID_WUE_ONLINE: u32 = 11;
 const ID_WUE_LOCAL: u32 = 12;
@@ -105,6 +129,8 @@ enum DialogKind {
     Selection,
     List,
     UpdatePolicy,
+    NewVersion,
+    Log,
 }
 
 struct DialogData {
@@ -150,6 +176,24 @@ struct DialogData {
     /// (`attach_tooltip`; `HWND::default()` = none). Popped on
     /// `WM_DESTROY` so no tooltip outlives its dialog.
     tip_hwnd: HWND,
+    /// Control id of this dialog's default button (interaction
+    /// audit V-03): Enter activates it, `DM_GETDEFID` answers
+    /// with it, and the focus lands on it when the dialog opens
+    /// (V-04). Every dialog's primary action carries `ID_OK`
+    /// (OK / Close / Download), so this is `ID_OK` from creation;
+    /// `DM_SETDEFID` may change it.
+    default_id: u32,
+    /// Warning dialog: "Do not show this message again" (Rufus
+    /// `IDD_NOTIFICATION` checkbox, interaction audit V-09).
+    /// The checkbox is owner-drawn, so its state lives here, not
+    /// in the button control.
+    warning_dont_show: bool,
+    /// New-version dialog: the Download button was pressed — the
+    /// caller starts the download (see `show_new_version`).
+    download_requested: bool,
+    /// Log dialog: the user pressed Clear — the caller clears its
+    /// stored log lines too (see `show_log`).
+    log_cleared: bool,
 }
 
 impl DialogData {
@@ -225,7 +269,22 @@ unsafe fn dialog_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                 SetBkMode(hdc, TRANSPARENT);
                 return LRESULT(data.header_brush.0 as isize);
             }
-            let fg = data.theme.text;
+            // C1 token wiring (redesign tokens §1.5): labels use
+            // `theme.label` (not `theme.text`), edits keep
+            // `theme.text` on the field brush, and a disabled
+            // control's text is `theme.disabled_text` (≥ 3:1 on bg
+            // and field — the Rufus palette's `#808080` on
+            // `#383838` was 2.97:1). The dark-mode subclass passes
+            // these messages through once the KB theme is
+            // registered in `run_modal`, so this handler now runs
+            // in both modes (color audit V-01).
+            let fg = if !IsWindowEnabled(ctl_hwnd).as_bool() {
+                data.theme.disabled_text
+            } else if msg == WM_CTLCOLOREDIT {
+                data.theme.text
+            } else {
+                data.theme.label
+            };
             let bg_brush = if msg == WM_CTLCOLOREDIT {
                 data.field_brush
             } else {
@@ -234,6 +293,85 @@ unsafe fn dialog_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             SetTextColor(hdc, COLORREF(colorref(fg)));
             SetBkMode(hdc, TRANSPARENT);
             LRESULT(bg_brush.0 as isize)
+        }
+        DM_GETDEFID => {
+            // Interaction audit V-03: the default button for
+            // `IsDialogMessageW`'s Enter handling. Answered here
+            // (not by `DefWindowProcW`) because this window is a
+            // plain `CreateWindowExW` window, not a dialog-template
+            // dialog — `DefWindowProcW` has no default id to give.
+            if data.default_id == 0 {
+                LRESULT(0)
+            } else {
+                LRESULT(data.default_id as isize | ((DC_HASDEFID as isize) << 16))
+            }
+        }
+        DM_SETDEFID => {
+            data.default_id = (wparam.0 & 0xFFFF) as u32;
+            LRESULT(1)
+        }
+        WM_DPICHANGED => {
+            // Layout audit P1-6: the dark-mode subclass already
+            // applied the suggested rect + scale before this runs;
+            // calling again is idempotent (C1), and in light mode
+            // this arm is the only path. Fonts are created at the
+            // DPI the dialog opened with and are NOT rebuilt here —
+            // a mid-dialog DPI move keeps the old fonts (open
+            // limitation, see the redesign report).
+            let _ = handle_dpi_changed(hwnd, wparam, lparam);
+            LRESULT(0)
+        }
+        WM_KEYDOWN => {
+            // Enter fallback (V-03): keyboard messages normally
+            // go to the focused control, and `IsDialogMessageW`
+            // routes Enter via `DM_GETDEFID` above — this arm only
+            // fires when the dialog window itself receives the key
+            // (e.g. focus somehow on the dialog, not a control).
+            // A multiline edit keeps Enter for itself (newlines
+            // in the About / copyrights / license / policy / log
+            // text).
+            if wparam.0 as u16 == VK_RETURN.0 {
+                let focus = GetFocus();
+                let mut multiline = false;
+                if !focus.is_invalid() {
+                    let style = GetWindowLongPtrW(focus, GWL_STYLE) as i32;
+                    multiline = style & ES_MULTILINE != 0;
+                }
+                if !multiline && data.default_id != 0 {
+                    let btn = child_by_id(hwnd, data.default_id);
+                    if !btn.is_invalid() {
+                        let _ = SendMessageW(btn, BM_CLICK, WPARAM(0), LPARAM(0));
+                        return LRESULT(0);
+                    }
+                }
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_DRAWITEM => {
+            // Modern owner-drawn controls (C1 primitives): every
+            // dialog push button is `BS_OWNERDRAW` and paints
+            // through `draw_modern_button` (small radius, 1 px
+            // border, solid 2 px focus ring — no system dotted
+            // `DrawFocusRect`), and the Warning suppression
+            // checkbox paints through `draw_modern_check_box`.
+            // Owner-drawn buttons are not touched by the dark-mode
+            // button subclass (`darkmode_ext` only subclasses the
+            // `BS_PUSHBUTTON` / checkbox type bits), so this is
+            // the only painter in both modes.
+            let dis = lparam.0 as *const DRAWITEMSTRUCT;
+            if dis.is_null() {
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
+            }
+            let dis = &*dis;
+            if dis.CtlID == ID_WARNING_DONT_SHOW {
+                paint_warning_checkbox(data, dis);
+                return LRESULT(1);
+            }
+            if dis.CtlType != ODT_BUTTON {
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
+            }
+            paint_dialog_button(data, dis);
+            LRESULT(1)
         }
         WM_COMMAND => {
             let id = (wparam.0 & 0xFFFF) as u32;
@@ -250,9 +388,68 @@ unsafe fn dialog_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                     LRESULT(0)
                 }
                 ID_COPY_SHA256 => {
+                    // Interaction audit V-16: copying was silent.
+                    // Now the button itself confirms ("✓ Copied")
+                    // and the note line below says so in full, so
+                    // the feedback is visible in both languages.
                     if let Some(sums) = data.checksums.clone() {
                         copy_to_clipboard(hwnd, &sums.sha256);
+                        let lang = data.lang();
+                        let copy_btn = child_by_id(hwnd, ID_COPY_SHA256);
+                        if !copy_btn.is_invalid() {
+                            set_text(copy_btn, t(lang, "copy_copied"));
+                        }
+                        let note = child_by_id(hwnd, ID_CHECKSUM_NOTE);
+                        if !note.is_invalid() {
+                            set_text(note, t(lang, "copy_copied_note"));
+                        }
                     }
+                    LRESULT(0)
+                }
+                ID_WARNING_DONT_SHOW => {
+                    // Owner-drawn checkbox: the state lives in
+                    // `DialogData` — toggle it and repaint the box.
+                    data.warning_dont_show = !data.warning_dont_show;
+                    let cb = child_by_id(hwnd, ID_WARNING_DONT_SHOW);
+                    if !cb.is_invalid() {
+                        let _ = InvalidateRect(cb, None, BOOL::from(true));
+                    }
+                    LRESULT(0)
+                }
+                ID_LOG_CLEAR => {
+                    // Interaction audit V-14 (Rufus `IDD_LOG`
+                    // Clear): empty the log view in the dialog and
+                    // tell the caller to clear its stored lines too
+                    // (`log_cleared`, read after `run_modal`).
+                    let edit = child_by_id(hwnd, ID_LOG_EDIT);
+                    if !edit.is_invalid() {
+                        set_text(edit, "");
+                    }
+                    data.log_cleared = true;
+                    LRESULT(0)
+                }
+                ID_LOG_SAVE => {
+                    // Save the log view to a file (Rufus `IDD_LOG`
+                    // Save). The file dialog + write live here so
+                    // the dialog is self-contained; the caller only
+                    // supplies the text.
+                    let edit = child_by_id(hwnd, ID_LOG_EDIT);
+                    if !edit.is_invalid() {
+                        let text = get_text(edit);
+                        if let Some(path) = pick_save_log_file(hwnd) {
+                            if let Err(e) = std::fs::write(&path, text) {
+                                warn_box(
+                                    hwnd,
+                                    "KalaBoot — Save Log",
+                                    &format!("Could not save log: {e:?}"),
+                                );
+                            }
+                        }
+                    }
+                    LRESULT(0)
+                }
+                ID_NEWVER_URL => {
+                    open_url(data.parent, KALABOOT_URL);
                     LRESULT(0)
                 }
                 ID_WUE_LOCAL => {
@@ -351,6 +548,151 @@ unsafe fn dialog_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
 
 fn child_by_id(parent: HWND, id: u32) -> HWND {
     unsafe { GetDlgItem(parent, id as i32).unwrap_or_default() }
+}
+
+/// Window text of a control, for `WM_DRAWITEM` painting (the
+/// owner-drawn buttons carry their label as window text).
+fn control_text(hwnd: HWND) -> String {
+    unsafe {
+        let mut buf = [0u16; 256];
+        let len = GetWindowTextW(hwnd, &mut buf);
+        String::from_utf16_lossy(&buf[..len.max(0) as usize])
+    }
+}
+
+/// Paint one owner-drawn dialog push button with the C1 modern
+/// primitive: `theme.cancel_bg` fill, `theme.text` label, 1 px
+/// border — pressed uses the C1 pressed pair (`cancel_pressed_bg`
+/// / `cancel_pressed_text`, the white-mode 4.16:1 fix, color audit
+/// V-02). The default button (interaction audit V-03) gets the
+/// focus-colour border so it is recognisable before it has
+/// keyboard focus; the focus ring itself is drawn by
+/// `draw_modern_button` when `ODS_FOCUS` is set. Hover is not
+/// tracked here (no `TrackMouseEvent` wiring in dialogs yet —
+/// interaction audit V-13, same open item as the main window).
+fn paint_dialog_button(data: &DialogData, dis: &DRAWITEMSTRUCT) {
+    let pressed = dis.itemState.0 & ODS_SELECTED.0 != 0;
+    let focused = dis.itemState.0 & ODS_FOCUS.0 != 0;
+    let enabled = dis.itemState.0 & ODS_DISABLED.0 == 0;
+    let is_default = dis.CtlID == data.default_id;
+    let (fill, text_rgb) = if pressed {
+        (data.theme.cancel_pressed_bg, data.theme.cancel_pressed_text)
+    } else {
+        (data.theme.cancel_bg, data.theme.text)
+    };
+    let border = if is_default {
+        data.theme.focus
+    } else {
+        data.theme.border
+    };
+    let state = if enabled {
+        ControlVisualState::enabled()
+    } else {
+        ControlVisualState::disabled()
+    }
+    .with_pressed(pressed)
+    .with_focused(focused);
+    let label = control_text(dis.hwndItem);
+    let font = if is_default {
+        data.font_bold
+    } else {
+        data.font
+    };
+    draw_modern_button(
+        dis.hDC,
+        dis.rcItem,
+        fill,
+        text_rgb,
+        border,
+        state,
+        &data.theme,
+        &label,
+        font,
+    );
+}
+
+/// Paint the Warning dialog's owner-drawn "Do not show this message
+/// again" checkbox (C1 `draw_modern_check_box`): a 13 px box plus
+/// the label text after it, both in theme colours. The box's focus
+/// ring comes from `draw_modern_check_box`; the label is the
+/// button's window text, so screen readers still get a name.
+fn paint_warning_checkbox(data: &DialogData, dis: &DRAWITEMSTRUCT) {
+    let hdc = dis.hDC;
+    let rc = dis.rcItem;
+    let enabled = dis.itemState.0 & ODS_DISABLED.0 == 0;
+    let focused = dis.itemState.0 & ODS_FOCUS.0 != 0;
+    let state = if enabled {
+        ControlVisualState::enabled()
+    } else {
+        ControlVisualState::disabled()
+    }
+    .with_focused(focused);
+    // 13 px box @100% (`draw_modern_check_box` contract),
+    // vertically centred in the row.
+    let box_px = sx(13);
+    let box_top = rc.top + (rc.bottom - rc.top - box_px) / 2;
+    let box_rect = RECT {
+        left: rc.left,
+        top: box_top,
+        right: rc.left + box_px,
+        bottom: box_top + box_px,
+    };
+    draw_modern_check_box(hdc, box_rect, data.warning_dont_show, state, &data.theme);
+    let label = control_text(dis.hwndItem);
+    let text_rgb = if enabled {
+        data.theme.label
+    } else {
+        data.theme.disabled_text
+    };
+    unsafe {
+        let old_font = SelectObject(hdc, data.font);
+        let _ = SetBkMode(hdc, TRANSPARENT);
+        let _ = SetTextColor(hdc, COLORREF(colorref(text_rgb)));
+        let mut text_w = wide(&label);
+        let mut text_rc = RECT {
+            left: box_rect.right + sx(6),
+            top: rc.top,
+            right: rc.right,
+            bottom: rc.bottom,
+        };
+        let _ = DrawTextW(
+            hdc,
+            &mut text_w,
+            &mut text_rc,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+        );
+        SelectObject(hdc, old_font);
+    }
+}
+
+/// "Save log" file picker for the Log dialog (same filter and
+/// default name as the main window's `pick_save_log_file` in
+/// `app.rs` — duplicated here because `app.rs` is not reachable
+/// from this module and the dialog must stay self-contained).
+fn pick_save_log_file(parent: HWND) -> Option<std::path::PathBuf> {
+    let mut buf = [0u16; 260];
+    let filter =
+        wide("Log files (*.log)\0*.log\0Text files (*.txt)\0*.txt\0All files (*.*)\0*.*\0\0");
+    let file = wide("kalaboot.log");
+    buf[..file.len().min(259)].copy_from_slice(&file[..file.len().min(259)]);
+    let mut ofn = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: parent,
+        lpstrFilter: pcw(&filter),
+        nFilterIndex: 1,
+        lpstrFile: windows::core::PWSTR(buf.as_mut_ptr()),
+        nMaxFile: buf.len() as u32,
+        Flags: OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST,
+        ..Default::default()
+    };
+    let ok = unsafe { GetSaveFileNameW(&mut ofn).as_bool() };
+    if !ok {
+        return None;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(std::path::PathBuf::from(String::from_utf16_lossy(
+        &buf[..end],
+    )))
 }
 
 /// Attach a Rufus-style tooltip (`CreateTooltipEx`, default
@@ -455,6 +797,12 @@ fn collect_dialog_result(hwnd: HWND, data: &mut DialogData) {
             };
             data.include_betas = combo_get(child_by_id(hwnd, ID_UPDATE_BETAS)) == 1;
         }
+        DialogKind::NewVersion => {
+            // The Download button carries `ID_OK`, so OK here
+            // means "download requested" — the caller starts the
+            // download (the dialog itself never downloads).
+            data.download_requested = data.result_ok;
+        }
         _ => {}
     }
 }
@@ -548,6 +896,17 @@ fn run_modal(parent: HWND, dlg: HWND) -> Option<Box<DialogData>> {
         // 0 দিতে পারে, তাই লুপের পরে পড়লে `Box::from_raw(null)`
         // (UB) হতো।
         let ptr = GetWindowLongPtrW(dlg, GWLP_USERDATA) as *mut DialogData;
+        // Palette unification (color audit V-01, C1): register the
+        // dialog's KB theme before any painting happens, so the
+        // dark-mode subclass passes `WM_CTLCOLOR*` through to this
+        // file's token-driven handler (Warning yellow, danger red,
+        // label / disabled colours) instead of answering with the
+        // Rufus palette. The main window already registers the
+        // same theme, but a dialog can open first — registering
+        // again is harmless (same `Theme` value).
+        if !ptr.is_null() {
+            set_kb_theme((*ptr).theme);
+        }
         // Dark mode (Rufus `SetDarkModeForDlg` + `SetDarkModeForChild`):
         // applied here, after every control exists, so the subclass
         // paint procedures cover the whole dialog.
@@ -556,6 +915,24 @@ fn run_modal(parent: HWND, dlg: HWND) -> Option<Box<DialogData>> {
             set_dark_mode_for_child(dlg);
         }
         let _ = SetForegroundWindow(dlg);
+        // Interaction audit V-04: move focus into the modal on
+        // open (WAI-ARIA APG `dialog-focus`) — the default button
+        // when there is one, otherwise the first child control —
+        // so Space / Enter work without a first Tab press, and a
+        // screen reader lands inside the dialog.
+        if !ptr.is_null() {
+            let default_id = (*ptr).default_id;
+            let mut target = HWND::default();
+            if default_id != 0 {
+                target = child_by_id(dlg, default_id);
+            }
+            if target.is_invalid() {
+                target = GetWindow(dlg, GW_CHILD).unwrap_or_default();
+            }
+            if !target.is_invalid() {
+                let _ = SetFocus(target);
+            }
+        }
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
             // Tab / Shift-Tab between dialog controls (IsDialogMessageW).
@@ -625,12 +1002,26 @@ fn new_dialog_data(kind: DialogKind, theme: Theme, parent: HWND, lang: Lang) -> 
             include_betas: false,
             check_now: false,
             tip_hwnd: HWND::default(),
-            bg_brush: CreateSolidBrush(COLORREF(colorref(theme.bg))),
+            default_id: ID_OK,
+            warning_dont_show: false,
+            download_requested: false,
+            log_cleared: false,
+            // C1 token wiring: the dialog background is
+            // `theme.dlg_bg` (one token per mode — the Figma
+            // `#161617` value is retired, see `theme.rs`), not
+            // the generic `theme.bg` (same value today, but the
+            // token is what the audit binds).
+            bg_brush: CreateSolidBrush(COLORREF(colorref(theme.dlg_bg))),
             field_brush: CreateSolidBrush(COLORREF(colorref(theme.field))),
+            // Header strip: `Theme` fields, not the `KB_WARNING` /
+            // `KB_DANGER` consts (C1 API table) — same values, but
+            // the theme is the single source of truth, so a future
+            // token change flows here too. Warning yellow takes
+            // black text (11.82:1), danger red takes white (5.74:1).
             header_brush: CreateSolidBrush(COLORREF(colorref(if kind == DialogKind::Warning {
-                KB_WARNING
+                theme.warning
             } else {
-                KB_DANGER
+                theme.danger
             }))),
             header_fg: if kind == DialogKind::Warning {
                 0x11_11_11
@@ -645,6 +1036,13 @@ fn new_dialog_data(kind: DialogKind, theme: Theme, parent: HWND, lang: Lang) -> 
 /// from the dialog's right (client) edge, OK 16 px to its left.
 /// The client width comes from `GetClientRect` (unscaled to 96 DPI),
 /// so the pair stays right-aligned whatever the dialog width is.
+///
+/// Both buttons are `BS_OWNERDRAW` and paint through
+/// `draw_modern_button` in `WM_DRAWITEM` (C1 modern button, focus
+/// ring included). The OK button is the dialog's default button
+/// (`DialogData::default_id` = `ID_OK`, interaction audit V-03):
+/// Enter activates it via `DM_GETDEFID` / the `WM_KEYDOWN`
+/// fallback, and focus lands on it when the dialog opens (V-04).
 fn ok_cancel(dlg: HWND, data: &DialogData, y: i32, ok_text: &str) {
     let mut rc = RECT::default();
     let client_w = unsafe {
@@ -654,7 +1052,7 @@ fn ok_cancel(dlg: HWND, data: &DialogData, y: i32, ok_text: &str) {
     ctl(
         "BUTTON",
         ok_text,
-        BS_PUSHBUTTON | ST_TABSTOP,
+        BS_OWNERDRAW | ST_TABSTOP,
         client_w - 206,
         y,
         88,
@@ -666,7 +1064,7 @@ fn ok_cancel(dlg: HWND, data: &DialogData, y: i32, ok_text: &str) {
     ctl(
         "BUTTON",
         t(data.lang(), "cancel"),
-        BS_PUSHBUTTON | ST_TABSTOP,
+        BS_OWNERDRAW | ST_TABSTOP,
         client_w - 102,
         y,
         88,
@@ -680,15 +1078,45 @@ fn ok_cancel(dlg: HWND, data: &DialogData, y: i32, ok_text: &str) {
 /// WARNING dialog — shown before any write.
 /// "ALL DATA WILL BE DESTROYED" + disk name / size / serial + OK / Cancel.
 /// Returns `true` only when the user pressed OK.
+///
+/// The suppression checkbox ("Do not show this message again",
+/// Rufus `IDD_NOTIFICATION`) is read through
+/// [`show_warning_suppressible`]; this wrapper persists the flag
+/// (registry, next to the update settings) and honours it: once the
+/// user has checked the box on an earlier write, later writes skip
+/// the dialog entirely and return `true` at once — Rufus suppresses
+/// the notification the same way. The `app.rs` write flow keeps
+/// calling this one function, so the skip needs no call-site change.
 pub fn show_warning(parent: HWND, theme: Theme, lang: Lang, disk: &DiskView) -> bool {
+    if load_warning_suppressed() {
+        return true;
+    }
+    let (ok, dont_show) = show_warning_suppressible(parent, theme, lang, disk);
+    if dont_show {
+        save_warning_suppressed(true);
+    }
+    ok
+}
+
+/// WARNING dialog with the suppression flag: returns
+/// `(ok_pressed, dont_show_again)`. The caller persists
+/// `dont_show_again` (e.g. next to the update settings) and skips
+/// the warning on later writes while it is set — Rufus suppresses
+/// the notification the same way.
+pub fn show_warning_suppressible(
+    parent: HWND,
+    theme: Theme,
+    lang: Lang,
+    disk: &DiskView,
+) -> (bool, bool) {
     let mut data = new_dialog_data(DialogKind::Warning, theme, parent, lang);
     data.disk = Some(disk.clone());
     let dlg = open_dialog(parent, t(data.lang(), "warning_title"), 520, 300, data);
     if dlg.is_invalid() {
-        return false;
+        return (false, false);
     }
     let Some(d) = dialog_data_mut(dlg) else {
-        return false;
+        return (false, false);
     };
     let header = ctl(
         "STATIC",
@@ -744,6 +1172,10 @@ pub fn show_warning(parent: HWND, theme: Theme, lang: Lang, disk: &DiskView) -> 
             .unwrap_or_else(|| "—".to_string()),
     );
     ctl("STATIC", &body, ST_LEFT, 56, 84, 444, 90, dlg, 0, d.font);
+    // 40 px tall, not 22: the Bengali text ("এটি ফেরানো যাবে না। …")
+    // wraps to two lines at 444 px — a 22 px static cut the second
+    // line (Bengali label clipping check, layout audit P1-1 class).
+    // English stays one line and leaves the extra space empty.
     ctl(
         "STATIC",
         t(d.lang(), "warning_undone"),
@@ -751,16 +1183,32 @@ pub fn show_warning(parent: HWND, theme: Theme, lang: Lang, disk: &DiskView) -> 
         56,
         180,
         444,
-        22,
+        40,
         dlg,
         0,
         d.font,
     );
-    ok_cancel(dlg, d, 220, t(d.lang(), "ok"));
+    // Rufus `IDD_NOTIFICATION` checkbox (8,39,248,10 DLU):
+    // owner-drawn so it paints with the C1 modern checkbox
+    // (`draw_modern_check_box`) instead of the OS box.
+    let dont_show_label = t(d.lang(), "warning_dont_show_again");
+    ctl(
+        "BUTTON",
+        dont_show_label,
+        BS_OWNERDRAW | ST_TABSTOP,
+        56,
+        226,
+        444,
+        19,
+        dlg,
+        ID_WARNING_DONT_SHOW,
+        d.font,
+    );
+    ok_cancel(dlg, d, 254, t(d.lang(), "ok"));
     let Some(out) = run_modal(parent, dlg) else {
-        return false;
+        return (false, false);
     };
-    out.result_ok
+    (out.result_ok, out.warning_dont_show)
 }
 
 /// Windows User Experience dialog — the 6 LabConfig / OOBE bypass options.
@@ -863,6 +1311,11 @@ pub fn show_wue(parent: HWND, theme: Theme, lang: Lang, wue: &mut WueOptions) ->
             BOOL::from(!d.wue.local_account_username.is_empty()),
         );
     }
+    // 54 px tall, not 44: the Bengali note wraps to three lines
+    // at 520 px when the second line overflows — 44 px cut the
+    // third line's descenders (Bengali label clipping check).
+    // English stays two lines; buttons sit at y=300, so the
+    // extra 10 px still leaves an 11 px gap.
     ctl(
         "STATIC",
         t(d.lang(), "wue_cpu_note"),
@@ -870,7 +1323,7 @@ pub fn show_wue(parent: HWND, theme: Theme, lang: Lang, wue: &mut WueOptions) ->
         20,
         235,
         520,
-        44,
+        54,
         dlg,
         0,
         d.font,
@@ -890,6 +1343,15 @@ pub fn show_wue(parent: HWND, theme: Theme, lang: Lang, wue: &mut WueOptions) ->
 /// All four values come from `kalaboot_core::checksums_file`, computed
 /// in a single streaming pass when the ISO was verified. No checksum
 /// is shown until it has actually been computed.
+///
+/// Full-hash display (redesign check): the value edits are 345 px
+/// wide in Consolas 12 px (~7.2 px/char) — MD5 (32 chars, ~230 px)
+/// and SHA-1 (40 chars, ~288 px) fit on one line; SHA-256 (64 chars)
+/// and SHA-512 (128 chars) are multiline and wrap to 2 / 3 lines in
+/// their 41 px / 66 px edits, so no hash is ever cut. With no ISO
+/// all four show "—" (Rufus has no such state — its dialog only
+/// opens after computing — so the note below explains it) and the
+/// Copy button is disabled.
 pub fn show_checksum(parent: HWND, theme: Theme, lang: Lang, sums: Option<&ChecksumSet>) {
     let mut data = new_dialog_data(DialogKind::Checksum, theme, parent, lang);
     data.checksums = sums.cloned();
@@ -968,10 +1430,10 @@ pub fn show_checksum(parent: HWND, theme: Theme, lang: Lang, sums: Option<&Check
         };
         ctl("EDIT", value, style, ex, ey, ew, eh, dlg, 0, d.font_mono);
     }
-    ctl(
+    let copy_btn = ctl(
         "BUTTON",
         t(d.lang(), "copy_sha256"),
-        BS_PUSHBUTTON | ST_TABSTOP,
+        BS_OWNERDRAW | ST_TABSTOP,
         425,
         77,
         88,
@@ -980,16 +1442,28 @@ pub fn show_checksum(parent: HWND, theme: Theme, lang: Lang, sums: Option<&Check
         ID_COPY_SHA256,
         d.font,
     );
+    // No ISO, no hash: there is nothing to copy — disable the
+    // button instead of letting it silently do nothing (the
+    // four "—" fields + the note below already say why).
+    if d.checksums.is_none() {
+        unsafe {
+            let _ = EnableWindow(copy_btn, BOOL::from(false));
+        }
+    }
+    // 36 px tall at y=192 (was 28 px at y=196): the Bengali note
+    // ("ISO যাচাই করার সময় …") wraps to two lines at 495 px —
+    // 28 px cut the second line's descenders. Buttons sit at
+    // y=232, so the taller note still leaves a 4 px gap.
     ctl(
         "STATIC",
         t(d.lang(), "checksum_note"),
         ST_LEFT,
         16,
-        196,
+        192,
         495,
-        28,
+        36,
         dlg,
-        0,
+        ID_CHECKSUM_NOTE,
         d.font,
     );
     ok_cancel(dlg, d, 232, t(d.lang(), "close"));
@@ -1095,7 +1569,7 @@ pub fn show_settings(
     ctl(
         "BUTTON",
         "…",
-        BS_PUSHBUTTON | ST_TABSTOP,
+        BS_OWNERDRAW | ST_TABSTOP,
         360,
         58,
         40,
@@ -1134,7 +1608,7 @@ pub fn show_settings(
     ctl(
         "BUTTON",
         t(d.lang(), "about_title"),
-        BS_PUSHBUTTON | ST_TABSTOP,
+        BS_OWNERDRAW | ST_TABSTOP,
         20,
         184,
         160,
@@ -1239,7 +1713,7 @@ pub fn show_about(parent: HWND, theme: Theme, lang: Lang) {
     ctl(
         "BUTTON",
         t(d.lang(), "about_license"),
-        BS_PUSHBUTTON | ST_TABSTOP,
+        BS_OWNERDRAW | ST_TABSTOP,
         81,
         405,
         88,
@@ -1393,13 +1867,17 @@ pub fn show_selection(
         y += 24;
     }
     if opts.show_username {
+        // Full-width label (was 240 px): the Bengali text
+        // ("ব্যবহারকারীর নাম দিয়ে লোকাল অ্যাকাউন্ট তৈরি করুন:")
+        // is ~430 px and clipped at 240 px. The edit below stays
+        // 240 px — only the label grows.
         ctl(
             "STATIC",
             t(d.lang(), "wue_local"),
             ST_LEFT,
             61,
             y,
-            240,
+            471,
             22,
             dlg,
             0,
@@ -1682,7 +2160,7 @@ pub fn show_update_policy(
     ctl(
         "BUTTON",
         t(d.lang(), "update_check_now"),
-        BS_PUSHBUTTON | ST_TABSTOP,
+        BS_OWNERDRAW | ST_TABSTOP,
         387,
         296,
         88,
@@ -1696,7 +2174,7 @@ pub fn show_update_policy(
     ctl(
         "BUTTON",
         t(d.lang(), "close"),
-        BS_PUSHBUTTON | ST_TABSTOP,
+        BS_OWNERDRAW | ST_TABSTOP,
         387,
         324,
         88,
@@ -1714,6 +2192,295 @@ pub fn show_update_policy(
         *check_now = out.check_now;
     }
     out.result_ok
+}
+
+/// New-version dialog — Rufus `IDD_NEW_VERSION` (interaction
+/// audit V-07). Until now a newer version was only a one-line
+/// `MessageBoxW` (`warn_box` in `app.rs`): no release notes, no
+/// download path. This is the real dialog, rects from
+/// `docs/rufus-original-sizes.md` §2.9 (DLU → px via
+/// `dialogs_ext::dlu_x_to_px` / `dlu_y_to_px`, same rounded values
+/// as that doc): 384×268 DLU → 672×503 px, version labels, centred
+/// website link, Release Notes groupbox, Download groupbox with
+/// the URL edit + progress bar + Download (default button).
+///
+/// Returns `true` when the user pressed Download — the caller
+/// starts the download (the dialog itself never downloads; the
+/// progress bar stays at 0% until the caller wires a live
+/// download into it, see the redesign report). `release_notes`
+/// is the caller-supplied notes text; when it is empty the dialog
+/// says the notes are not available yet instead of showing a
+/// blank box.
+pub fn show_new_version(
+    parent: HWND,
+    theme: Theme,
+    lang: Lang,
+    latest_version: &str,
+    release_notes: &str,
+) -> bool {
+    let data = new_dialog_data(DialogKind::NewVersion, theme, parent, lang);
+    let dlg = open_dialog(
+        parent,
+        t(lang, "new_version_title"),
+        dlu_x_to_px(384),
+        dlu_y_to_px(268),
+        data,
+    );
+    if dlg.is_invalid() {
+        return false;
+    }
+    let Some(d) = dialog_data_mut(dlg) else {
+        return false;
+    };
+    let lang = d.lang();
+    // The version numbers ride on the same line as their labels
+    // (Rufus has one label per line); the label text is localised
+    // and the version itself stays verbatim.
+    let your_line = format!("{} {VERSION}", t(lang, "your_version"));
+    let latest_line = format!("{} {latest_version}", t(lang, "latest_version"));
+    ctl(
+        "STATIC",
+        &your_line,
+        ST_LEFT,
+        dlu_x_to_px(10),
+        dlu_y_to_px(8),
+        dlu_x_to_px(366),
+        dlu_y_to_px(8),
+        dlg,
+        0,
+        d.font,
+    );
+    ctl(
+        "STATIC",
+        &latest_line,
+        ST_LEFT,
+        dlu_x_to_px(10),
+        dlu_y_to_px(19),
+        dlu_x_to_px(366),
+        dlu_y_to_px(8),
+        dlg,
+        0,
+        d.font,
+    );
+    ctl(
+        "STATIC",
+        t(lang, "new_version_available"),
+        ST_LEFT,
+        dlu_x_to_px(10),
+        dlu_y_to_px(32),
+        dlu_x_to_px(366),
+        dlu_y_to_px(8),
+        dlg,
+        0,
+        d.font_bold,
+    );
+    // Centred website link (`SS_CENTER` = 1; there is no
+    // `ST_CENTER` in `winutil`), click opens the browser
+    // (Rufus `EN_LINK` → `ShellExecute`).
+    ctl(
+        "STATIC",
+        KALABOOT_URL,
+        1 | SS_NOTIFY,
+        dlu_x_to_px(10),
+        dlu_y_to_px(49),
+        dlu_x_to_px(366),
+        dlu_y_to_px(9),
+        dlg,
+        ID_NEWVER_URL,
+        d.font,
+    );
+    ctl(
+        "BUTTON",
+        t(lang, "newver_notes"),
+        BS_GROUPBOX | ST_TABSTOP,
+        dlu_x_to_px(8),
+        dlu_y_to_px(63),
+        dlu_x_to_px(367),
+        dlu_y_to_px(111),
+        dlg,
+        0,
+        d.font,
+    );
+    let notes = if release_notes.is_empty() {
+        t(lang, "release_notes_missing").to_string()
+    } else {
+        release_notes.to_string()
+    };
+    ctl(
+        "EDIT",
+        &notes,
+        ES_LEFT | ES_MULTILINE | ES_READONLY | ST_BORDER | ST_VSCROLL | ES_AUTOVSCROLL,
+        dlu_x_to_px(15),
+        dlu_y_to_px(77),
+        dlu_x_to_px(352),
+        dlu_y_to_px(88),
+        dlg,
+        0,
+        d.font,
+    );
+    ctl(
+        "BUTTON",
+        t(lang, "newver_download"),
+        BS_GROUPBOX | ST_TABSTOP,
+        dlu_x_to_px(8),
+        dlu_y_to_px(177),
+        dlu_x_to_px(367),
+        dlu_y_to_px(58),
+        dlg,
+        0,
+        d.font,
+    );
+    ctl(
+        "EDIT",
+        KALABOOT_URL,
+        ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ES_READONLY | ST_TABSTOP,
+        dlu_x_to_px(15),
+        dlu_y_to_px(191),
+        dlu_x_to_px(351),
+        dlu_y_to_px(11),
+        dlg,
+        0,
+        d.font,
+    );
+    // Native progress bar (Rufus `IDD_NEW_VERSION` progress). The
+    // common-controls classes are initialised by the app startup
+    // (`InitCommonControlsEx`, `ICC_PROGRESS_CLASS`); idle at 0%
+    // until the caller wires a live download into it.
+    ctl(
+        "msctls_progress32",
+        "",
+        ST_TABSTOP,
+        dlu_x_to_px(15),
+        dlu_y_to_px(212),
+        dlu_x_to_px(270),
+        dlu_y_to_px(11),
+        dlg,
+        ID_NEWVER_PROGRESS,
+        HFONT::default(),
+    );
+    // Download is the default button (`ID_OK`): Enter starts the
+    // download, focus lands here on open (V-03 / V-04).
+    ctl(
+        "BUTTON",
+        t(lang, "newver_download"),
+        BS_OWNERDRAW | ST_TABSTOP,
+        dlu_x_to_px(293),
+        dlu_y_to_px(212),
+        dlu_x_to_px(74),
+        dlu_y_to_px(11),
+        dlg,
+        ID_OK,
+        d.font_bold,
+    );
+    ctl(
+        "BUTTON",
+        t(d.lang(), "close"),
+        BS_OWNERDRAW | ST_TABSTOP,
+        dlu_x_to_px(167),
+        dlu_y_to_px(245),
+        dlu_x_to_px(50),
+        dlu_y_to_px(12),
+        dlg,
+        ID_CANCEL,
+        d.font,
+    );
+    let Some(out) = run_modal(parent, dlg) else {
+        return false;
+    };
+    out.download_requested
+}
+
+/// Log dialog result — Rufus `IDD_LOG` has Clear / Save / Close.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LogDialogResult {
+    /// The user pressed Clear: the caller clears its stored log
+    /// lines too (the dialog only cleared its own view).
+    pub cleared: bool,
+}
+
+/// Log dialog — Rufus `IDD_LOG` (interaction audit V-14: the log
+/// had Save but no Clear). A snapshot of the log in a monospace
+/// read-only edit with Clear / Save / Close below it, rects from
+/// `docs/rufus-original-sizes.md` §2.4 (366×326 DLU → 641×611 px).
+/// The main window keeps its inline log pane (approved UI); this
+/// dialog is the Rufus-parity view for a full log — the caller
+/// decides which one the log icon opens.
+///
+/// `log_text` is the snapshot shown (the caller joins its stored
+/// lines); new lines logged while the dialog is open do not
+/// appear — all KalaBoot dialogs are modal by design.
+pub fn show_log(parent: HWND, theme: Theme, lang: Lang, log_text: &str) -> LogDialogResult {
+    let data = new_dialog_data(DialogKind::Log, theme, parent, lang);
+    let dlg = open_dialog(
+        parent,
+        t(lang, "log_title"),
+        dlu_x_to_px(366),
+        dlu_y_to_px(326),
+        data,
+    );
+    if dlg.is_invalid() {
+        return LogDialogResult { cleared: false };
+    }
+    let Some(d) = dialog_data_mut(dlg) else {
+        return LogDialogResult { cleared: false };
+    };
+    let lang = d.lang();
+    ctl(
+        "EDIT",
+        log_text,
+        ES_LEFT | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ST_VSCROLL | ST_TABSTOP,
+        dlu_x_to_px(0),
+        dlu_y_to_px(0),
+        dlu_x_to_px(366),
+        dlu_y_to_px(296),
+        dlg,
+        ID_LOG_EDIT,
+        d.font_mono,
+    );
+    ctl(
+        "BUTTON",
+        t(lang, "clear"),
+        BS_OWNERDRAW | ST_TABSTOP,
+        dlu_x_to_px(192),
+        dlu_y_to_px(305),
+        dlu_x_to_px(50),
+        dlu_y_to_px(12),
+        dlg,
+        ID_LOG_CLEAR,
+        d.font,
+    );
+    ctl(
+        "BUTTON",
+        t(lang, "save"),
+        BS_OWNERDRAW | ST_TABSTOP,
+        dlu_x_to_px(249),
+        dlu_y_to_px(305),
+        dlu_x_to_px(50),
+        dlu_y_to_px(12),
+        dlg,
+        ID_LOG_SAVE,
+        d.font,
+    );
+    // Close is the default button (`ID_OK`): Enter closes, focus
+    // lands here on open (V-03 / V-04).
+    ctl(
+        "BUTTON",
+        t(d.lang(), "close"),
+        BS_OWNERDRAW | ST_TABSTOP,
+        dlu_x_to_px(306),
+        dlu_y_to_px(305),
+        dlu_x_to_px(50),
+        dlu_y_to_px(12),
+        dlg,
+        ID_OK,
+        d.font_bold,
+    );
+    let Some(out) = run_modal(parent, dlg) else {
+        return LogDialogResult { cleared: false };
+    };
+    LogDialogResult {
+        cleared: out.log_cleared,
+    }
 }
 
 /// Small helper used by the main window when a plain message is enough.

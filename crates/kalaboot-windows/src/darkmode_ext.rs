@@ -243,6 +243,47 @@ pub fn progress_bar_rects(client: Rect, pos: i32, range: (i32, i32)) -> (Rect, R
     (filled, empty)
 }
 
+/// DPI scale factor for an explicit DPI value (`dpi / 96`). A DPI of
+/// 0 (query failed) means 1.0. Pure — unit-tested on Linux; the live
+/// entry point is `winutil::handle_dpi_changed` (Windows-only).
+pub fn dpi_scale_for_dpi(dpi: u32) -> f32 {
+    if dpi == 0 {
+        1.0
+    } else {
+        dpi as f32 / 96.0
+    }
+}
+
+/// Scale a 96-DPI pixel value to `dpi`, rounding to whole pixels.
+/// Negative values (font heights) scale the same way.
+pub fn scale_for_dpi(v: i32, dpi: u32) -> i32 {
+    (v as f32 * dpi_scale_for_dpi(dpi)).round() as i32
+}
+
+/// Edge-consistent scaled width: the width of a control spanning
+/// `x..x+w` at 96 DPI, measured as the difference of its two scaled
+/// edges instead of scaling `w` on its own.
+///
+/// Scaling every coordinate independently (the old `sx()`) drifts at
+/// fractional DPI: at 125% the left margin `sx(14)` rounds to 18 px
+/// while the window and the right edge round the other way, so the
+/// right margin comes out visibly larger than the left (layout audit
+/// P2-7). Measuring widths (and right-aligned positions, see
+/// [`scaled_right_edge_for_dpi`]) from scaled edges keeps both
+/// margins equal.
+pub fn scaled_width_for_dpi(x: i32, w: i32, dpi: u32) -> i32 {
+    scale_for_dpi(x + w, dpi) - scale_for_dpi(x, dpi)
+}
+
+/// Edge-consistent x of a control whose right edge sits
+/// `offset_from_right` px left of a `total`-wide row at 96 DPI:
+/// `scale(total) - scale(offset)`. The control's right margin then
+/// equals its left margin at every DPI instead of drifting by
+/// rounding.
+pub fn scaled_right_edge_for_dpi(total: i32, offset_from_right: i32, dpi: u32) -> i32 {
+    scale_for_dpi(total, dpi) - scale_for_dpi(offset_from_right, dpi)
+}
+
 /// Rufus `ChangeIconColor` pixel rule, as a pure function over one 32-bit
 /// BGRA pixel: opaque pixels (alpha != 0) are recoloured to `new_color`,
 /// transparent pixels are left alone. The Win32 part (GetIconInfo /
@@ -287,9 +328,10 @@ impl std::error::Error for DarkModeError {}
 #[cfg(windows)]
 mod win32_impl {
     use super::*;
+    use crate::theme::Theme;
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    use std::sync::Mutex;
+    use std::sync::{Mutex, RwLock};
     use windows::core::{PCSTR, PCWSTR};
     use windows::Win32::Foundation::{
         BOOL, COLORREF, FALSE, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM,
@@ -300,13 +342,14 @@ mod win32_impl {
     use windows::Win32::Graphics::Gdi::{
         BeginPaint, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW, CreatePen,
         CreateSolidBrush, DeleteDC, DeleteObject, DrawFocusRect, DrawTextW, EndPaint,
-        ExcludeClipRect, FillRect, GetDC, GetDIBits, GetObjectW, GetTextExtentPoint32W,
-        InflateRect, IntersectRect, InvalidateRect, MapWindowPoints, Polyline, RedrawWindow,
-        ReleaseDC, RoundRect, SelectClipRgn, SelectObject, SetBkMode, SetDIBits, SetTextColor,
-        BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DT_BOTTOM,
-        DT_CALCRECT, DT_CENTER, DT_HIDEPREFIX, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER,
-        DT_WORDBREAK, HBRUSH, HDC, HFONT, HPEN, LOGFONTW, PS_SOLID, RDW_INVALIDATE, RDW_UPDATENOW,
-        TRANSPARENT,
+        ExcludeClipRect, FillRect, GetDC, GetDIBits, GetObjectW, GetSysColor,
+        GetTextExtentPoint32W, InflateRect, IntersectRect, InvalidateRect, MapWindowPoints,
+        Polyline, RedrawWindow, ReleaseDC, RoundRect, SelectClipRgn, SelectObject, SetBkMode,
+        SetDIBits, SetTextColor, BITMAP, BITMAPINFO, BITMAPINFOHEADER, COLOR_BTNFACE,
+        COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT,
+        DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DT_BOTTOM, DT_CALCRECT, DT_CENTER, DT_HIDEPREFIX,
+        DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, HBRUSH, HDC, HFONT, HPEN,
+        LOGFONTW, PS_SOLID, RDW_INVALIDATE, RDW_UPDATENOW, SYS_COLOR_INDEX, TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows::Win32::System::Registry::{
@@ -349,10 +392,10 @@ mod win32_impl {
         BS_PUSHBUTTON, BS_RADIOBUTTON, BS_RIGHT, BS_TOP, BS_TYPEMASK, BS_VCENTER, GCLP_HICON,
         GWL_EXSTYLE, GWL_STYLE, HICON, ICONINFO, ICON_BIG, ICON_SMALL, LBS_COMBOBOX,
         NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS, UISF_HIDEACCEL, UISF_HIDEFOCUS, WM_CTLCOLORDLG,
-        WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ENABLE,
-        WM_ERASEBKGND, WM_GETFONT, WM_GETICON, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_PRINTCLIENT,
-        WM_QUERYUISTATE, WM_SETICON, WM_SIZE, WM_THEMECHANGED, WM_UPDATEUISTATE, WS_BORDER,
-        WS_DISABLED, WS_EX_CLIENTEDGE, WS_HSCROLL, WS_VSCROLL,
+        WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED,
+        WM_DRAWITEM, WM_ENABLE, WM_ERASEBKGND, WM_GETFONT, WM_GETICON, WM_NCDESTROY, WM_NOTIFY,
+        WM_PAINT, WM_PRINTCLIENT, WM_QUERYUISTATE, WM_SETICON, WM_SIZE, WM_THEMECHANGED,
+        WM_UPDATEUISTATE, WS_BORDER, WS_DISABLED, WS_EX_CLIENTEDGE, WS_HSCROLL, WS_VSCROLL,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -363,6 +406,99 @@ mod win32_impl {
     static IS_DARKMODE_ENABLED: AtomicBool = AtomicBool::new(false);
     static ACCENT_COLOR: AtomicU32 = AtomicU32::new(0x29_80_B9);
     static THEME_RESOURCES: Mutex<ThemeResources> = Mutex::new(ThemeResources::new());
+
+    // -- KalaBoot theme (single source of truth for rendered colours) --
+    //
+    // Audit V-01 (P0): the Rufus `WM_CTLCOLOR*` subclass below used to
+    // answer every colour message with the Rufus palette
+    // (`#202020` / `#383838` / `#E0E0E0`), so the `Theme` tokens in
+    // `theme.rs` — danger red, Warning yellow, verify tints, muted
+    // hierarchy — never rendered in dark mode, and the `app.rs` /
+    // `dialogs.rs` `WM_CTLCOLOR*` handlers never ran at all (the
+    // subclass returns before `DefSubclassProc`). Once a KB theme is
+    // registered here, the subclass passes `WM_CTLCOLOR*` through to
+    // the window procedure instead, so the token handlers in
+    // `app.rs` / `dialogs.rs` answer in **both** modes and `theme.rs`
+    // is the single source of truth for every rendered colour.
+    // Until a theme is registered (e.g. a window that never calls
+    // `set_kb_theme`), the Rufus palette answers as before — the
+    // 1:1 port behaviour is the fallback, not deleted.
+    static KB_THEME: RwLock<Option<Theme>> = RwLock::new(None);
+
+    /// Register the resolved KalaBoot theme for the `WM_CTLCOLOR*`
+    /// pass-through (see `KB_THEME`). Call from `app.rs`
+    /// `apply_theme()` on every theme change, and from `dialogs.rs`
+    /// `run_modal()` for each dialog's theme — C2/C3 wiring point.
+    /// The theme is process-wide: the main window and every dialog
+    /// share the one app theme.
+    pub fn set_kb_theme(theme: Theme) {
+        // Runtime mirror of the `theme.rs` unit tests: a theme that
+        // breaks the WCAG contract must never be registered.
+        debug_assert!(
+            crate::theme::theme_meets_wcag(&theme),
+            "KB theme fails the WCAG 2.2 gate"
+        );
+        if let Ok(mut slot) = KB_THEME.write() {
+            *slot = Some(theme);
+        }
+    }
+
+    /// The registered KB theme, if any.
+    pub fn kb_theme() -> Option<Theme> {
+        KB_THEME.read().ok().and_then(|slot| *slot)
+    }
+
+    /// High-contrast theme, built from the user's own Windows system
+    /// colours (`GetSysColor`) instead of the KB palette (audit
+    /// V-11). Dark mode is already forced off under high contrast
+    /// (`dark_mode_from_setting`), but the app still paints custom
+    /// colours — this theme makes it honour the system palette
+    /// instead: window/text/border/focus all come from the OS, so a
+    /// high-contrast user sees their chosen colours. Semantic fills
+    /// (danger/warning) map to the system highlight so they stay
+    /// distinguishable without inventing a new palette. Callers
+    /// should prefer this theme over `Theme::black()`/`white()`
+    /// whenever `is_high_contrast()` is true.
+    pub fn high_contrast_theme() -> Theme {
+        // `GetSysColor` returns a COLORREF (0x00BBGGRR); convert to
+        // the `0xRRGGBB` token space `Theme` uses.
+        let sys = |index: SYS_COLOR_INDEX| {
+            let c = unsafe { GetSysColor(index) };
+            let r = (c & 0xFF) as u32;
+            let g = ((c >> 8) & 0xFF) as u32;
+            let b = ((c >> 16) & 0xFF) as u32;
+            (r << 16) | (g << 8) | b
+        };
+        let window = sys(COLOR_WINDOW);
+        let window_text = sys(COLOR_WINDOWTEXT);
+        let button_face = sys(COLOR_BTNFACE);
+        let highlight = sys(COLOR_HIGHLIGHT);
+        let highlight_text = sys(COLOR_HIGHLIGHTTEXT);
+        let gray_text = sys(COLOR_GRAYTEXT);
+        Theme {
+            dark: false,
+            bg: window,
+            field: window,
+            text: window_text,
+            muted: window_text,
+            border: window_text,
+            focus: highlight,
+            track: button_face,
+            cancel_bg: button_face,
+            cancel_pressed_bg: highlight,
+            cancel_pressed_text: highlight_text,
+            label: window_text,
+            divider: window_text,
+            dlg_bg: window,
+            footer: window,
+            disabled_text: gray_text,
+            danger: highlight,
+            warning: highlight,
+            verify_ok: window_text,
+            verify_err: window_text,
+            logo: window_text,
+        }
+    }
 
     /// Rufus `is_darkmode_enabled` (set by [`init_dark_mode`] / [`apply_dark_mode`]).
     pub fn is_dark_mode_enabled() -> bool {
@@ -1121,14 +1257,29 @@ mod win32_impl {
             rc_text.left = rc_background.right + 3;
             let _ = DrawThemeParentBackground(hwnd, hdc, Some(&rc_client));
             let _ = DrawThemeBackground(htheme, hdc, part_id, state_id, &rc_background, None);
+            // Palette unification (audit V-01): checkbox/radio text
+            // uses the registered KB theme when there is one
+            // (`theme.text` / `theme.disabled_text`), so the text
+            // colour matches the rest of the window; without a
+            // registered theme the Rufus palette answers as before.
+            // (`dark_palette()` values are already COLORREF;
+            // theme tokens are `0xRRGGBB` and need `colorref()`.)
+            let kb = kb_theme();
+            let text_ref = if IsWindowEnabled(hwnd).as_bool() {
+                match kb {
+                    Some(theme) => crate::theme::colorref(theme.text),
+                    None => dark_palette().normal_text,
+                }
+            } else {
+                match kb {
+                    Some(theme) => crate::theme::colorref(theme.disabled_text),
+                    None => dark_palette().disabled_text,
+                }
+            };
             let mut dtto = DTTOPTS {
                 dwSize: std::mem::size_of::<DTTOPTS>() as u32,
                 dwFlags: DTT_TEXTCOLOR,
-                crText: COLORREF(if IsWindowEnabled(hwnd).as_bool() {
-                    dark_palette().normal_text
-                } else {
-                    dark_palette().disabled_text
-                }),
+                crText: COLORREF(text_ref),
                 ..Default::default()
             };
             let _ = DrawThemeTextEx(
@@ -1159,7 +1310,19 @@ mod win32_impl {
                 rc_focus.bottom += 1;
                 rc_focus.left -= 1;
                 rc_focus.right += 1;
-                let _ = DrawFocusRect(hdc, &rc_focus);
+                // Focus token (audit V-03): a solid 2 px ring in the
+                // KB focus colour when a theme is registered
+                // (`winutil::draw_focus_ring` picks a ≥ 3:1 colour
+                // for the surface); the system dotted `DrawFocusRect`
+                // stays as the fallback when no theme is registered.
+                match kb_theme() {
+                    Some(theme) => {
+                        crate::winutil::draw_focus_ring(hdc, rc_focus, &theme, theme.bg);
+                    }
+                    None => {
+                        let _ = DrawFocusRect(hdc, &rc_focus);
+                    }
+                }
             }
             SelectObject(hdc, old_font);
             if created_font {
@@ -2211,17 +2374,38 @@ mod win32_impl {
             WM_NCDESTROY => {
                 let _ = RemoveWindowSubclass(hwnd, Some(window_ctl_color_subclass), uid_subclass);
             }
-            WM_CTLCOLOREDIT => {
-                return on_ctl_color_ctrl(HDC(wparam.0 as *mut c_void));
+            // DPI change (layout audit P1-6): this subclass is
+            // installed on the main window and on dialogs while dark
+            // mode is on, so it sees `WM_DPICHANGED` first. Apply
+            // the new scale + suggested rect here
+            // (`winutil::handle_dpi_changed`), then fall through to
+            // the window procedure — C2/C3 still own the
+            // font-rebuild + re-layout step in their `WM_DPICHANGED`
+            // handlers (calling `handle_dpi_changed` again there is
+            // idempotent). In light mode there is no subclass, so
+            // the window procedure's handler is the only path.
+            WM_DPICHANGED => {
+                let _ = crate::winutil::handle_dpi_changed(hwnd, wparam, lparam);
             }
-            WM_CTLCOLORLISTBOX => {
-                return on_ctl_color_listbox(wparam, lparam);
-            }
-            WM_CTLCOLORDLG => {
-                return on_ctl_color_dlg(HDC(wparam.0 as *mut c_void));
-            }
-            WM_CTLCOLORSTATIC => {
-                return on_ctl_color_static(wparam, lparam);
+            // Palette unification (audit V-01, P0): when a KB theme
+            // is registered (`set_kb_theme`), do NOT answer with the
+            // Rufus palette — fall through to `DefSubclassProc`, so
+            // the window procedure's own `WM_CTLCOLOR*` handler
+            // (`app.rs` / `dialogs.rs`, token-driven) runs in dark
+            // mode exactly as it already does in white mode. That is
+            // what makes `theme.rs` the single source of truth for
+            // rendered colours in both modes. Without a registered
+            // theme the Rufus palette answers as before (1:1 port
+            // fallback).
+            WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORDLG | WM_CTLCOLORSTATIC
+                if kb_theme().is_none() =>
+            {
+                return match msg {
+                    WM_CTLCOLOREDIT => on_ctl_color_ctrl(HDC(wparam.0 as *mut c_void)),
+                    WM_CTLCOLORLISTBOX => on_ctl_color_listbox(wparam, lparam),
+                    WM_CTLCOLORDLG => on_ctl_color_dlg(HDC(wparam.0 as *mut c_void)),
+                    _ => on_ctl_color_static(wparam, lparam),
+                };
             }
             WM_PRINTCLIENT => {
                 return LRESULT(1);
@@ -2403,6 +2587,22 @@ mod win32_impl {
     /// per-child treatment and the accent-recoloured window icon
     /// follow.
     pub fn apply_dark_mode(hwnd: HWND, dark: bool) {
+        // Palette unification (audit V-01): register the resolved KB
+        // theme before any subclassing, so the `WM_CTLCOLOR*`
+        // subclass passes colour messages through to the token
+        // handlers in `app.rs` / `dialogs.rs` instead of answering
+        // with the Rufus palette. The theme is derived from the
+        // same `dark` flag the caller resolved (`Theme::resolve`),
+        // so the registered theme always matches the live one.
+        // Dialogs share the process-wide registration; C3 also
+        // calls `set_kb_theme(data.theme)` in `run_modal()` for
+        // dialogs opened before any `apply_dark_mode` ran.
+        // High contrast: `high_contrast_theme()` is C2's API —
+        // `apply_theme()` must prefer it over `Theme::black()` /
+        // `white()` whenever `is_high_contrast()` is true, and
+        // register it here via `set_kb_theme`, so the registered
+        // theme and the app's own `g.theme` never disagree.
+        set_kb_theme(if dark { Theme::black() } else { Theme::white() });
         set_dark_mode_enabled(dark);
         if dark {
             if !init_and_set_dark_mode_for_main_dlg(hwnd) {
@@ -2551,6 +2751,39 @@ mod tests {
         assert_eq!((color_r(c), color_g(c), color_b(c)), (0x12, 0x34, 0x56));
     }
 
+    /// DPI scaling math (layout audit P1-6 / P2-7): scale factors and
+    /// edge-consistent widths at 100/125/150/175/200%.
+    #[test]
+    fn dpi_scaling_math() {
+        assert!((dpi_scale_for_dpi(96) - 1.0).abs() < 0.001);
+        assert!((dpi_scale_for_dpi(120) - 1.25).abs() < 0.001);
+        assert!((dpi_scale_for_dpi(144) - 1.5).abs() < 0.001);
+        assert!((dpi_scale_for_dpi(0) - 1.0).abs() < 0.001);
+        // Plain scaling rounds to whole pixels.
+        assert_eq!(scale_for_dpi(14, 120), 18); // 17.5 -> 18
+        assert_eq!(scale_for_dpi(422, 120), 528); // 527.5 -> 528
+        assert_eq!(scale_for_dpi(-12, 120), -15);
+        assert_eq!(scale_for_dpi(14, 96), 14);
+        assert_eq!(scale_for_dpi(14, 192), 28);
+        // Edge-consistent width: a 14..392 control at 125% is
+        // 490 - 18 = 472 px wide, and its right edge (490) leaves
+        // the same 18 px margin as the left (508 - 490 = 18) —
+        // the old per-value rounding gave a 38 px right margin
+        // against an 18 px left margin.
+        assert_eq!(scaled_width_for_dpi(14, 378, 120), 472);
+        assert_eq!(scaled_right_edge_for_dpi(406, 14, 120), 490);
+        assert_eq!(
+            scale_for_dpi(406, 120) - scaled_right_edge_for_dpi(406, 14, 120),
+            18
+        );
+        // 150% and 175% stay symmetric too.
+        for dpi in [144, 168, 192] {
+            let left = scale_for_dpi(14, dpi);
+            let right_margin = scale_for_dpi(406, dpi) - scaled_right_edge_for_dpi(406, 14, dpi);
+            assert_eq!(left, right_margin, "dpi {dpi}");
+        }
+    }
+
     /// Windows-only: the live registry / API reads must not panic and
     /// must agree with each other (build >= 10240 on any Win10+ host).
     #[cfg(windows)]
@@ -2575,5 +2808,17 @@ mod tests {
         // Null icon: no recolour, no error.
         let mut icon = windows::Win32::UI::WindowsAndMessaging::HICON::default();
         assert_eq!(change_icon_color(&mut icon, rgb(1, 2, 3)), Ok(false));
+        // KB theme registration round-trips (audit V-01 wiring).
+        set_kb_theme(crate::theme::Theme::black());
+        assert!(kb_theme().is_some_and(|t| t.dark));
+        set_kb_theme(crate::theme::Theme::white());
+        assert!(kb_theme().is_some_and(|t| !t.dark));
+        // High-contrast theme builds from the system palette
+        // without panicking (audit V-11); surfaces share one value.
+        let hc = high_contrast_theme();
+        assert_eq!(hc.bg, hc.field);
+        assert_eq!(hc.bg, hc.dlg_bg);
+        assert_eq!(hc.bg, hc.footer);
+        assert_eq!(hc.text, hc.label);
     }
 }

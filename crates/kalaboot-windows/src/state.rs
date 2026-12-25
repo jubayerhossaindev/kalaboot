@@ -45,11 +45,23 @@ pub enum Status {
 }
 
 impl Status {
+    /// `true` while an operation is running that the user can cancel
+    /// (interaction V-06): the bottom button reads CANCEL then, CLOSE
+    /// otherwise (see [`AppState::close_cancel_key`]).
+    pub fn is_busy(&self) -> bool {
+        matches!(
+            self,
+            Status::VerifyingIso | Status::Writing { .. } | Status::VerifyingAfterWrite
+        )
+    }
+
     /// Text shown inside the rectangular progress bar.
     pub fn bar_text(&self) -> String {
         match self {
             Status::Ready => "READY".to_string(),
-            Status::VerifyingIso => "Verifying SHA-256…".to_string(),
+            // Rufus wording (video D-03): "Computing image checksums:
+            // X%" — the percent is appended by `progress_bar_view`.
+            Status::VerifyingIso => "Computing image checksums…".to_string(),
             Status::VerifyFailed(_) => "SHA-256 FAILED".to_string(),
             Status::Verified => "SHA-256 PASS".to_string(),
             Status::Writing { percent } => format!("Copying ISO files: {percent:.1}%"),
@@ -71,43 +83,142 @@ impl Status {
 }
 
 /// Progress-bar `(fraction, text)` for a status plus the live verify
-/// percent. `Status::VerifyingIso` carries no percent of its own, and
-/// `Status::bar_fraction` returns a static 0.0 for it — so while an
+/// percent, localized. `Status::VerifyingIso` carries no percent of its
+/// own, and `Status::bar_fraction` returns a static 0.0 for it — so while an
 /// ISO hash runs the bar would sit empty forever and the verify line
 /// would show no `%` at all (video bug: "Verifying SHA-256…" stuck at
 /// 0% for 60+ s). The caller passes `state.percent`, which the
 /// `WM_APP_VERIFY_PROGRESS` handler updates per chunk.
-pub fn progress_bar_view(status: &Status, percent: f32) -> (f32, String) {
+///
+/// Only the verifying branch is localized (Rufus wording, `verify_computing`
+/// key); the other bar texts stay English — localizing them is a
+/// follow-up, not part of this redesign step.
+pub fn progress_bar_view_lang(
+    lang: crate::i18n::Lang,
+    status: &Status,
+    percent: f32,
+) -> (f32, String) {
+    use crate::i18n::t1;
+    // English is the single implementation in `progress_bar_view`
+    // (merge fix: the EN wrapper was dead because every caller used
+    // this `_lang` form — now the `_lang` form delegates to it).
+    if lang == crate::i18n::Lang::En {
+        return progress_bar_view(status, percent);
+    }
     if *status == Status::VerifyingIso {
         (
             (percent / 100.0).clamp(0.0, 1.0),
-            format!("Verifying SHA-256… {percent:.1}%"),
+            t1(lang, "verify_computing", &format!("{percent:.1}%")),
         )
     } else {
         (status.bar_fraction(), status.bar_text())
     }
 }
 
-/// Verify line under the format options while the ISO hash runs:
-/// `SHA-256: Verifying… 42.5% • 128 MB/s • ETA 00:00:23`.
-/// Before the first progress report (`percent <= 0.0`) the plain
-/// `SHA-256: Verifying…` is shown, so the line never shows a bogus
+/// Progress-bar `(fraction, text)` for a status plus the live verify
+/// percent. English form of [`progress_bar_view_lang`]; see there for
+/// why the live percent is passed in. This is the English
+/// implementation — the `_lang` form delegates here for `Lang::En`.
+pub fn progress_bar_view(status: &Status, percent: f32) -> (f32, String) {
+    use crate::i18n::t1;
+    if *status == Status::VerifyingIso {
+        (
+            (percent / 100.0).clamp(0.0, 1.0),
+            t1(
+                crate::i18n::Lang::En,
+                "verify_computing",
+                &format!("{percent:.1}%"),
+            ),
+        )
+    } else {
+        (status.bar_fraction(), status.bar_text())
+    }
+}
+
+/// Verify line under the format options while the ISO hash runs,
+/// localized: `Computing image checksums: 42.5% • 128 MB/s • ETA 00:00:23`
+/// (Rufus wording for the head, KalaBoot's live speed/ETA kept — video
+/// D-30). Before the first progress report (`percent <= 0.0`) the plain
+/// `Computing image checksums…` is shown, so the line never shows a bogus
 /// `0.0% • 0 B/s`; while the ETA is still unknown (`None`) it is
 /// left out instead of showing `00:00:00`.
-pub fn verify_line(percent: f32, bytes_per_sec: f64, eta_secs: Option<u64>) -> String {
-    if percent <= 0.0 {
-        return "SHA-256: Verifying…".to_string();
+pub fn verify_line_lang(
+    lang: crate::i18n::Lang,
+    percent: f32,
+    bytes_per_sec: f64,
+    eta_secs: Option<u64>,
+) -> String {
+    // English is the single implementation in `verify_line`
+    // (merge fix: the EN wrapper was dead because every caller used
+    // this `_lang` form — now the `_lang` form delegates to it).
+    if lang == crate::i18n::Lang::En {
+        return verify_line(percent, bytes_per_sec, eta_secs);
     }
+    use crate::i18n::{t, t1};
+    if percent <= 0.0 {
+        return t(lang, "verify_computing_start").to_string();
+    }
+    let head = t1(lang, "verify_computing", &format!("{percent:.1}%"));
     match eta_secs {
         Some(eta) => format!(
-            "SHA-256: Verifying… {percent:.1}% • {} • ETA {}",
+            "{head} • {} • ETA {}",
             format_speed(bytes_per_sec),
             format_eta(eta)
         ),
-        None => format!(
-            "SHA-256: Verifying… {percent:.1}% • {}",
-            format_speed(bytes_per_sec)
+        None => format!("{head} • {}", format_speed(bytes_per_sec)),
+    }
+}
+
+/// Verify line under the format options while the ISO hash runs:
+/// `Computing image checksums: 42.5% • 128 MB/s • ETA 00:00:23`.
+/// English form of [`verify_line_lang`]. This is the English
+/// implementation — the `_lang` form delegates here for `Lang::En`.
+pub fn verify_line(percent: f32, bytes_per_sec: f64, eta_secs: Option<u64>) -> String {
+    use crate::i18n::{t, t1};
+    let lang = crate::i18n::Lang::En;
+    if percent <= 0.0 {
+        return t(lang, "verify_computing_start").to_string();
+    }
+    let head = t1(lang, "verify_computing", &format!("{percent:.1}%"));
+    match eta_secs {
+        Some(eta) => format!(
+            "{head} • {} • ETA {}",
+            format_speed(bytes_per_sec),
+            format_eta(eta)
         ),
+        None => format!("{head} • {}", format_speed(bytes_per_sec)),
+    }
+}
+
+/// The whole verify line for a state, localized — the `match` that
+/// `update_ui()` in `app.rs` currently inlines. C2 calls this instead
+/// of the inline match, which is what makes the verify line Bengali
+/// (the old inline form hard-codes English for PASS / FAILED /
+/// "not verified yet").
+///
+/// Note (interaction V-11): the PASS form carries the full 64-char
+/// SHA-256, which clips in the 378 px line — C2 decides whether the
+/// line keeps the hash or shows the short form (hash stays in the Log
+/// and the Checksum dialog either way).
+pub fn verify_line_for_state(lang: crate::i18n::Lang, state: &AppState) -> String {
+    use crate::i18n::{t, t1};
+    match (&state.status, state.iso_verified) {
+        (Status::VerifyingIso, _) => {
+            verify_line_lang(lang, state.percent, state.bytes_per_sec, state.eta_secs)
+        }
+        (Status::VerifyFailed(e), _) => t1(lang, "verify_failed", e),
+        (_, true) => t1(
+            lang,
+            "verify_pass",
+            state.iso_sha256.as_deref().unwrap_or(""),
+        ),
+        _ => {
+            if state.iso_path.is_some() {
+                t(lang, "verify_not_yet").to_string()
+            } else {
+                t(lang, "verify_select").to_string()
+            }
+        }
     }
 }
 
@@ -460,7 +571,7 @@ pub fn status_line_lang(input: StatusLineInput<'_>) -> String {
 }
 
 /// Whole main-window state (the part that is not a Win32 handle).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct AppState {
     pub disks: Vec<DiskView>,
     pub selected_disk: Option<usize>,
@@ -555,6 +666,21 @@ impl AppState {
         true
     }
 
+    /// i18n key for the bottom-right button (interaction V-06, video
+    /// D-09): `"cancel"` while an operation is running — checksum
+    /// verify, write, verify-after-write, or the `writing` flag — and
+    /// `"close_button"` (CLOSE) when idle. `app.rs` draws the button
+    /// with `t(lang, self.close_cancel_key())`; the click behaviour
+    /// (cancel the run vs close the window) already branches on the
+    /// same condition in `on_cancel_clicked` and is unchanged.
+    pub fn close_cancel_key(&self) -> &'static str {
+        if self.writing || self.status.is_busy() {
+            "cancel"
+        } else {
+            "close_button"
+        }
+    }
+
     /// Auto Mode (FR-01): pick partition scheme / target system / file
     /// system from the ISO's own properties. Called after `analyse_iso`.
     pub fn apply_iso_auto(&mut self, is_windows: bool, is_uefi: bool, is_bios: bool) {
@@ -620,6 +746,250 @@ impl AppState {
         if mode == WriteMode::WindowsToGo {
             // Win-To-Go applies a WIM — NTFS only (Rufus `BootCheck`).
             self.format.file_system = FileSystem::Ntfs;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Dirty-checking for `update_ui()` (interaction V-01)
+// ---------------------------------------------------------------------------
+
+/// Which parts of the main window changed since the last `update_ui()`
+/// call. `update_ui()` in `app.rs` currently rewrites everything on
+/// every call — every timer tick and every progress message: it
+/// `CB_RESETCONTENT`s the Boot and Image-option combos (closing an open
+/// dropdown) and `SetWindowTextW`s the volume edit (throwing the caret
+/// back to the start while the user types). The fix is to write only
+/// what changed; this is the type that says what that is.
+///
+/// `UiSnapshot::capture` takes the snapshot, `UiSnapshot::diff` compares
+/// two of them. `App` keeps the last snapshot and, on each `update_ui()`,
+/// writes only the parts whose flag is set. See the contract on
+/// [`UiSnapshot::diff`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UiChanges {
+    /// START `EnableWindow` state.
+    pub start_enabled: bool,
+    /// Danger panel text + layout shift (visibility changed).
+    pub danger_panel: bool,
+    /// Verify line under Format Options.
+    pub verify_line: bool,
+    /// Boot combo items (`CB_RESETCONTENT` + re-add).
+    pub boot_combo: bool,
+    /// Image-option combo items (`CB_RESETCONTENT` + re-add).
+    pub image_combo: bool,
+    /// Partition-scheme combo selection.
+    pub partition_combo: bool,
+    /// Target-system combo selection.
+    pub target_combo: bool,
+    /// File-system combo selection.
+    pub fs_combo: bool,
+    /// Cluster-size combo selection.
+    pub cluster_combo: bool,
+    /// Volume-label edit text (`SetWindowTextW` — the caret jump).
+    pub volume_label: bool,
+    /// Quick / extended-label / bad-blocks checkboxes (+ bad-passes
+    /// enable, which follows `check_bad_blocks`).
+    pub checkboxes: bool,
+    /// Progress bar fraction/text (+ taskbar progress, which follows it).
+    pub progress: bool,
+    /// Bottom status line.
+    pub status_line: bool,
+}
+
+impl UiChanges {
+    /// No change at all — `update_ui()` writes nothing.
+    pub const fn none() -> Self {
+        UiChanges {
+            start_enabled: false,
+            danger_panel: false,
+            verify_line: false,
+            boot_combo: false,
+            image_combo: false,
+            partition_combo: false,
+            target_combo: false,
+            fs_combo: false,
+            cluster_combo: false,
+            volume_label: false,
+            checkboxes: false,
+            progress: false,
+            status_line: false,
+        }
+    }
+
+    /// Everything changed — used when the language changes (every
+    /// rendered string is different) or when there is no previous
+    /// snapshot (first paint).
+    pub const fn all() -> Self {
+        UiChanges {
+            start_enabled: true,
+            danger_panel: true,
+            verify_line: true,
+            boot_combo: true,
+            image_combo: true,
+            partition_combo: true,
+            target_combo: true,
+            fs_combo: true,
+            cluster_combo: true,
+            volume_label: true,
+            checkboxes: true,
+            progress: true,
+            status_line: true,
+        }
+    }
+
+    /// `true` when at least one part changed.
+    pub fn any(&self) -> bool {
+        *self != UiChanges::none()
+    }
+}
+
+/// Snapshot of the `AppState` values `update_ui()` paints, taken so the
+/// next call can tell what actually changed. Only inputs are stored —
+/// every rendered string `update_ui()` writes is a pure function of
+/// these inputs plus the language, so comparing inputs is exactly
+/// comparing what would be painted (the tests cross-check `diff`
+/// against the rendered strings).
+///
+/// Two subtleties, both deliberate:
+/// * The verify line only reads `percent` / `bytes_per_sec` /
+///   `eta_secs` while the status is `VerifyingIso` — during a write
+///   the same fields change every chunk but the verify line still
+///   reads "SHA-256: PASS", so the progress comparison is gated on
+///   the status. The status itself is always compared, so leaving
+///   `VerifyingIso` still refreshes the line.
+/// * The status line only reads the progress fields while a file is
+///   being copied (`current_file` non-empty); idle it reads only
+///   `device_count` and `elapsed_secs` — so a verify chunk does not
+///   rewrite the idle status line either.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UiSnapshot {
+    /// UI language the rendered strings were captured in.
+    pub lang: crate::i18n::Lang,
+    pub start_enabled: bool,
+    pub danger_visible: bool,
+    pub status: Status,
+    pub iso_verified: bool,
+    pub iso_sha256: Option<String>,
+    pub iso_selected: bool,
+    pub iso_path: Option<String>,
+    pub image_option: String,
+    pub write_mode: WriteMode,
+    pub iso_is_windows: bool,
+    pub partition_scheme: PartitionScheme,
+    pub target_system: TargetSystem,
+    pub file_system: FileSystem,
+    pub cluster_size: ClusterSize,
+    pub volume_label: String,
+    pub quick_format: bool,
+    pub create_extended_label: bool,
+    pub check_bad_blocks: bool,
+    pub current_file: String,
+    pub current_file_size: u64,
+    pub percent: f32,
+    pub bytes_per_sec: f64,
+    pub eta_secs: Option<u64>,
+    pub device_count: usize,
+    pub elapsed_secs: u64,
+}
+
+impl UiSnapshot {
+    /// Capture the paint inputs from a state. `lang` is the language
+    /// the strings are rendered in — it is stored so a language switch
+    /// is detected by [`Self::diff`] as a full refresh.
+    pub fn capture(state: &AppState, lang: crate::i18n::Lang) -> Self {
+        UiSnapshot {
+            lang,
+            start_enabled: state.start_enabled(),
+            danger_visible: state.selected_disk_blocked(),
+            status: state.status.clone(),
+            iso_verified: state.iso_verified,
+            iso_sha256: state.iso_sha256.clone(),
+            iso_selected: state.iso_path.is_some(),
+            iso_path: state.iso_path.clone(),
+            image_option: state.image_option.clone(),
+            write_mode: state.write_mode,
+            iso_is_windows: state.iso_is_windows,
+            partition_scheme: state.partition_scheme,
+            target_system: state.target_system,
+            file_system: state.format.file_system,
+            cluster_size: state.format.cluster_size,
+            volume_label: state.format.volume_label.clone(),
+            quick_format: state.format.quick_format,
+            create_extended_label: state.format.create_extended_label,
+            check_bad_blocks: state.format.check_bad_blocks,
+            current_file: state.current_file.clone(),
+            current_file_size: state.current_file_size,
+            percent: state.percent,
+            bytes_per_sec: state.bytes_per_sec,
+            eta_secs: state.eta_secs,
+            device_count: state.disks.len(),
+            elapsed_secs: state.elapsed_secs,
+        }
+    }
+
+    /// Compare with the previous snapshot: which parts `update_ui()`
+    /// must rewrite.
+    ///
+    /// Contract for C2 (`app.rs`):
+    /// * Keep the last snapshot in `App` (initially `None`).
+    /// * On each `update_ui()`: capture a new snapshot, `let changes
+    ///   = new.diff(old)` (or `UiChanges::all()` when there is no old
+    ///   snapshot), write only the flagged parts, then store the new
+    ///   snapshot — store it even when nothing was written, so the
+    ///   next call still compares against the latest state.
+    /// * The timer tick therefore rewrites only the status line
+    ///   (elapsed seconds) and the progress bar while a job runs —
+    ///   never the combos or the volume edit, so an open dropdown
+    ///   stays open and the caret stays where the user put it.
+    /// * A language switch is a full refresh (`diff` returns
+    ///   [`UiChanges::all`] when `lang` differs).
+    /// * Floats compare exactly: the same percent/speed value means
+    ///   the same painted text. A NaN would compare unequal to
+    ///   itself and rewrite every time (safe direction — a stale
+    ///   line is worse than a redundant write); progress values are
+    ///   clamped to 0–100 upstream, so NaN is not expected.
+    pub fn diff(&self, prev: &Self) -> UiChanges {
+        if self.lang != prev.lang {
+            return UiChanges::all();
+        }
+        let progress_changed = self.percent != prev.percent
+            || self.bytes_per_sec != prev.bytes_per_sec
+            || self.eta_secs != prev.eta_secs;
+        UiChanges {
+            start_enabled: self.start_enabled != prev.start_enabled,
+            danger_panel: self.danger_visible != prev.danger_visible,
+            verify_line: self.status != prev.status
+                || self.iso_verified != prev.iso_verified
+                || self.iso_sha256 != prev.iso_sha256
+                || self.iso_selected != prev.iso_selected
+                || (self.status == Status::VerifyingIso && progress_changed),
+            boot_combo: self.iso_path != prev.iso_path || self.iso_verified != prev.iso_verified,
+            image_combo: self.image_option != prev.image_option
+                || self.write_mode != prev.write_mode
+                || self.iso_is_windows != prev.iso_is_windows,
+            partition_combo: self.partition_scheme != prev.partition_scheme,
+            target_combo: self.target_system != prev.target_system,
+            fs_combo: self.file_system != prev.file_system,
+            cluster_combo: self.cluster_size != prev.cluster_size,
+            volume_label: self.volume_label != prev.volume_label,
+            checkboxes: self.quick_format != prev.quick_format
+                || self.create_extended_label != prev.create_extended_label
+                || self.check_bad_blocks != prev.check_bad_blocks,
+            progress: self.status != prev.status || self.percent != prev.percent,
+            status_line: if self.current_file.is_empty() {
+                // Idle form reads only device count + elapsed time.
+                self.current_file != prev.current_file
+                    || self.device_count != prev.device_count
+                    || self.elapsed_secs != prev.elapsed_secs
+            } else {
+                // Busy form reads the progress fields too.
+                self.current_file != prev.current_file
+                    || self.current_file_size != prev.current_file_size
+                    || self.percent != prev.percent
+                    || self.bytes_per_sec != prev.bytes_per_sec
+                    || self.eta_secs != prev.eta_secs
+            },
         }
     }
 }
@@ -851,7 +1221,10 @@ mod tests {
     #[test]
     fn status_bar_text_single_status() {
         assert_eq!(Status::Ready.bar_text(), "READY");
-        assert_eq!(Status::VerifyingIso.bar_text(), "Verifying SHA-256…");
+        assert_eq!(
+            Status::VerifyingIso.bar_text(),
+            "Computing image checksums…"
+        );
         assert_eq!(
             Status::Writing { percent: 86.0 }.bar_text(),
             "Copying ISO files: 86.0%"
@@ -864,7 +1237,7 @@ mod tests {
         // The video bug: VerifyingIso's bar sat at 0.0 forever.
         let (fraction, text) = progress_bar_view(&Status::VerifyingIso, 42.5);
         assert!((fraction - 0.425).abs() < 0.001);
-        assert_eq!(text, "Verifying SHA-256… 42.5%");
+        assert_eq!(text, "Computing image checksums: 42.5%");
         // Other statuses are untouched.
         let (fraction, text) = progress_bar_view(&Status::Ready, 42.5);
         assert!((fraction - 1.0).abs() < 0.001);
@@ -876,15 +1249,274 @@ mod tests {
 
     #[test]
     fn verify_line_shows_percent_speed_eta() {
-        assert_eq!(verify_line(0.0, 0.0, None), "SHA-256: Verifying…");
+        assert_eq!(verify_line(0.0, 0.0, None), "Computing image checksums…");
         assert_eq!(
             verify_line(42.5, 128_000_000.0, Some(23)),
-            "SHA-256: Verifying… 42.5% • 128 MB/s • ETA 00:00:23"
+            "Computing image checksums: 42.5% • 128 MB/s • ETA 00:00:23"
         );
         assert_eq!(
             verify_line(42.5, 128_000_000.0, None),
-            "SHA-256: Verifying… 42.5% • 128 MB/s"
+            "Computing image checksums: 42.5% • 128 MB/s"
         );
+    }
+
+    #[test]
+    fn verify_line_localized() {
+        use crate::i18n::Lang;
+        assert_eq!(
+            verify_line_lang(Lang::Bn, 0.0, 0.0, None),
+            "ইমেজ চেকসাম হিসাব করা হচ্ছে…"
+        );
+        assert_eq!(
+            verify_line_lang(Lang::Bn, 42.5, 128_000_000.0, Some(23)),
+            "ইমেজ চেকসাম হিসাব করা হচ্ছে: 42.5% • 128 MB/s • ETA 00:00:23"
+        );
+        let (_, text) = progress_bar_view_lang(Lang::Bn, &Status::VerifyingIso, 42.5);
+        assert_eq!(text, "ইমেজ চেকসাম হিসাব করা হচ্ছে: 42.5%");
+        // Other statuses keep the English bar text (see
+        // `progress_bar_view_lang`): only the verifying branch is
+        // localized in this step.
+        let (_, text) = progress_bar_view_lang(Lang::Bn, &Status::Ready, 0.0);
+        assert_eq!(text, "READY");
+    }
+
+    #[test]
+    fn verify_line_for_state_forms() {
+        use crate::i18n::Lang;
+        let idle = AppState::default();
+        assert_eq!(
+            verify_line_for_state(Lang::En, &idle),
+            "SHA-256: select an ISO to verify"
+        );
+        assert_eq!(
+            verify_line_for_state(Lang::Bn, &idle),
+            "SHA-256: যাচাই করতে একটি ISO নির্বাচন করুন"
+        );
+        let mut s = AppState {
+            iso_path: Some("win11.iso".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            verify_line_for_state(Lang::En, &s),
+            "SHA-256: not verified yet"
+        );
+        s.status = Status::VerifyingIso;
+        s.percent = 42.5;
+        s.bytes_per_sec = 128_000_000.0;
+        s.eta_secs = Some(23);
+        assert_eq!(
+            verify_line_for_state(Lang::En, &s),
+            "Computing image checksums: 42.5% • 128 MB/s • ETA 00:00:23"
+        );
+        s.status = Status::VerifyFailed("disk full".into());
+        assert_eq!(
+            verify_line_for_state(Lang::En, &s),
+            "SHA-256: FAILED — disk full"
+        );
+        s.status = Status::Verified;
+        s.iso_verified = true;
+        s.iso_sha256 = Some("ab12".into());
+        assert_eq!(verify_line_for_state(Lang::En, &s), "SHA-256: PASS ✓  ab12");
+        assert_eq!(verify_line_for_state(Lang::Bn, &s), "SHA-256: সফল ✓  ab12");
+    }
+
+    #[test]
+    fn close_cancel_key_idle_vs_busy() {
+        let mut s = AppState::default();
+        assert_eq!(s.close_cancel_key(), "close_button");
+        assert!(!s.status.is_busy());
+        s.status = Status::VerifyingIso;
+        assert!(s.status.is_busy());
+        assert_eq!(s.close_cancel_key(), "cancel");
+        s.status = Status::Writing { percent: 10.0 };
+        assert_eq!(s.close_cancel_key(), "cancel");
+        s.status = Status::VerifyingAfterWrite;
+        assert_eq!(s.close_cancel_key(), "cancel");
+        s.status = Status::Verified;
+        assert_eq!(s.close_cancel_key(), "close_button");
+        s.status = Status::VerifyFailed("x".into());
+        assert_eq!(s.close_cancel_key(), "close_button");
+        s.status = Status::Done;
+        assert_eq!(s.close_cancel_key(), "close_button");
+        // The `writing` flag alone also means CANCEL.
+        s.writing = true;
+        assert_eq!(s.close_cancel_key(), "cancel");
+    }
+
+    fn snapshot_base() -> AppState {
+        AppState {
+            disks: vec![usb()],
+            selected_disk: Some(0),
+            iso_path: Some("isos/win11.iso".into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn ui_snapshot_identical_is_no_change() {
+        use crate::i18n::Lang;
+        let s = snapshot_base();
+        let a = UiSnapshot::capture(&s, Lang::En);
+        let b = UiSnapshot::capture(&s, Lang::En);
+        assert_eq!(a.diff(&b), UiChanges::none());
+        assert!(!a.diff(&b).any());
+    }
+
+    #[test]
+    fn ui_snapshot_volume_change_only_rewrites_volume() {
+        use crate::i18n::Lang;
+        let s = snapshot_base();
+        let prev = UiSnapshot::capture(&s, Lang::En);
+        let mut next = s.clone();
+        next.format.volume_label = "WIN11".into();
+        let changes = UiSnapshot::capture(&next, Lang::En).diff(&prev);
+        assert!(changes.volume_label);
+        assert_eq!(
+            changes,
+            UiChanges {
+                volume_label: true,
+                ..UiChanges::none()
+            }
+        );
+    }
+
+    #[test]
+    fn ui_snapshot_timer_tick_rewrites_only_status_line() {
+        use crate::i18n::Lang;
+        let s = snapshot_base();
+        let prev = UiSnapshot::capture(&s, Lang::En);
+        let mut next = s.clone();
+        next.elapsed_secs = 5;
+        let changes = UiSnapshot::capture(&next, Lang::En).diff(&prev);
+        assert_eq!(
+            changes,
+            UiChanges {
+                status_line: true,
+                ..UiChanges::none()
+            }
+        );
+    }
+
+    #[test]
+    fn ui_snapshot_verify_chunk_rewrites_verify_and_progress_only() {
+        use crate::i18n::Lang;
+        let mut s = snapshot_base();
+        s.status = Status::VerifyingIso;
+        let prev = UiSnapshot::capture(&s, Lang::En);
+        let mut next = s.clone();
+        next.percent = 42.5;
+        next.bytes_per_sec = 128_000_000.0;
+        next.eta_secs = Some(23);
+        let changes = UiSnapshot::capture(&next, Lang::En).diff(&prev);
+        assert!(changes.verify_line);
+        assert!(changes.progress);
+        // Idle status line ("N device(s) found • elapsed") does not
+        // read the progress fields, so it is not rewritten.
+        assert!(!changes.status_line);
+        assert!(!changes.volume_label);
+        assert!(!changes.boot_combo);
+        assert!(!changes.image_combo);
+    }
+
+    #[test]
+    fn ui_snapshot_iso_selected_rebuilds_boot_combo_and_verify_line() {
+        use crate::i18n::Lang;
+        let s = snapshot_base();
+        let prev = UiSnapshot::capture(&s, Lang::En);
+        let mut next = s.clone();
+        next.on_iso_selected("isos/win10.iso".into());
+        let changes = UiSnapshot::capture(&next, Lang::En).diff(&prev);
+        assert!(changes.boot_combo);
+        assert!(changes.verify_line);
+        assert!(changes.progress);
+        assert!(!changes.volume_label);
+        assert!(!changes.image_combo);
+    }
+
+    #[test]
+    fn ui_snapshot_danger_toggle_only_moves_danger_panel() {
+        use crate::i18n::Lang;
+        let s = snapshot_base();
+        let prev = UiSnapshot::capture(&s, Lang::En);
+        // Same disk count (so the idle status line is unchanged),
+        // only the selected disk becomes the system disk.
+        let mut next = s.clone();
+        next.disks = vec![system_disk()];
+        next.selected_disk = Some(0);
+        let changes = UiSnapshot::capture(&next, Lang::En).diff(&prev);
+        assert_eq!(
+            changes,
+            UiChanges {
+                danger_panel: true,
+                ..UiChanges::none()
+            }
+        );
+    }
+
+    #[test]
+    fn ui_snapshot_language_change_is_full_refresh() {
+        use crate::i18n::Lang;
+        let s = snapshot_base();
+        let prev = UiSnapshot::capture(&s, Lang::En);
+        let changes = UiSnapshot::capture(&s, Lang::Bn).diff(&prev);
+        assert_eq!(changes, UiChanges::all());
+        assert!(changes.any());
+    }
+
+    #[test]
+    fn ui_snapshot_diff_matches_rendered_strings() {
+        // The diff must agree with the strings update_ui() would paint:
+        // a flag is set exactly when the rendered text differs.
+        use crate::i18n::Lang;
+        let mut s = snapshot_base();
+        s.status = Status::VerifyingIso;
+        let prev = UiSnapshot::capture(&s, Lang::En);
+        let mut next = s.clone();
+        next.percent = 42.5;
+        next.bytes_per_sec = 128_000_000.0;
+        next.eta_secs = Some(23);
+        let snap = UiSnapshot::capture(&next, Lang::En);
+        let changes = snap.diff(&prev);
+        let line_changed =
+            verify_line_for_state(Lang::En, &next) != verify_line_for_state(Lang::En, &s);
+        assert_eq!(changes.verify_line, line_changed);
+        let bar_changed = progress_bar_view_lang(Lang::En, &next.status, next.percent)
+            != progress_bar_view_lang(Lang::En, &s.status, s.percent);
+        assert_eq!(changes.progress, bar_changed);
+        let status_changed = status_line_lang(StatusLineInput {
+            lang: Lang::En,
+            current_file: &next.current_file,
+            current_file_size: next.current_file_size,
+            percent: next.percent,
+            bytes_per_sec: next.bytes_per_sec,
+            eta_secs: next.eta_secs,
+            device_count: next.disks.len(),
+            elapsed_secs: next.elapsed_secs,
+        }) != status_line_lang(StatusLineInput {
+            lang: Lang::En,
+            current_file: &s.current_file,
+            current_file_size: s.current_file_size,
+            percent: s.percent,
+            bytes_per_sec: s.bytes_per_sec,
+            eta_secs: s.eta_secs,
+            device_count: s.disks.len(),
+            elapsed_secs: s.elapsed_secs,
+        });
+        assert_eq!(changes.status_line, status_changed);
+        // Same check while writing: the status line DOES follow the
+        // progress fields then.
+        let mut w = s.clone();
+        w.status = Status::Writing { percent: 10.0 };
+        w.current_file = r"F:\sources\install.wim".into();
+        w.current_file_size = 4_400_000_000;
+        w.percent = 10.0;
+        let prev_w = UiSnapshot::capture(&w, Lang::En);
+        let mut w2 = w.clone();
+        w2.percent = 11.0;
+        let changes_w = UiSnapshot::capture(&w2, Lang::En).diff(&prev_w);
+        assert!(changes_w.status_line);
+        assert!(changes_w.progress);
+        assert!(!changes_w.verify_line);
     }
 
     #[test]

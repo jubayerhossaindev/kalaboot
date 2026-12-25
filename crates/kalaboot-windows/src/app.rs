@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use kalaboot_core::{
     analyse_iso, check_bad_blocks, checksums_file, is_elevated, list_disks,
-    require_elevation_for_disk, save_log,
+    require_elevation_for_disk,
     speed::{GuiSpeedTestSpec, SpeedTestConfig, SpeedTestUiState},
     verify_after_write, write_dd, write_iso_mode, ChecksumSet, Disk, IsoFileSystem, IsoInfo,
     IsoModeOptions, Progress, WueOptions as CoreWueOptions,
@@ -30,23 +30,24 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Globalization::GetUserDefaultLCID;
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawFocusRect, DrawTextW,
-    Ellipse, EndPaint, FillRect, GetStockObject, GetTextExtentPoint32W, IntersectClipRect,
-    InvalidateRect, LineTo, MoveToEx, Polygon, Rectangle, RestoreDC, SaveDC, SelectObject,
-    SetBkMode, SetTextColor, DT_CENTER, DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT,
-    HOLLOW_BRUSH, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
+    BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, Ellipse,
+    EndPaint, FillRect, GetStockObject, GetTextExtentPoint32W, IntersectClipRect, InvalidateRect,
+    LineTo, MoveToEx, Polygon, RestoreDC, SaveDC, SelectObject, SetBkMode, SetTextColor, DT_CENTER,
+    DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT, HOLLOW_BRUSH, PAINTSTRUCT, PS_SOLID,
+    TRANSPARENT,
 };
 use windows::Win32::System::Registry::{
     RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
 use windows::Win32::UI::Controls::Dialogs::{
-    GetOpenFileNameW, GetSaveFileNameW, OFN_FILEMUSTEXIST, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST,
-    OPENFILENAMEW,
+    GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OPENFILENAMEW,
 };
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Controls::{BCN_DROPDOWN, NMHDR};
 use windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext;
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, IsWindowEnabled, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetDlgItem,
     GetMessageW, GetWindowLongPtrW, GetWindowPlacement, IsDialogMessageW, KillTimer, LoadCursorW,
@@ -57,13 +58,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IDC_ARROW, IDI_APPLICATION, MSG, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWDEFAULT, SW_SHOWMAXIMIZED, WINDOWPLACEMENT,
     WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
-    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_NOTIFY,
-    WM_PAINT, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYOUTRTL,
-    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE,
+    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND,
+    WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT, WM_SETFONT, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
+    WS_CLIPSIBLINGS, WS_EX_LAYOUTRTL, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WS_VISIBLE,
 };
 
 use crate::darkmode_ext;
-use crate::dialogs::{show_checksum, show_settings, show_warning, show_wue, warn_box};
+use crate::dialogs::{
+    show_checksum, show_log, show_new_version, show_settings, show_warning, show_wue, warn_box,
+};
 use crate::dialogs_ext::{
     create_tooltip, set_taskbar_state, speed_test_progress_text, start_boot_check,
     start_fido_download, start_speed_test, take_boot_check_outcome, take_download_outcome,
@@ -74,19 +78,24 @@ use crate::dialogs_ext::{
 use crate::i18n::{t, t1, t2, Lang};
 use crate::locales::LocaleSession;
 use crate::state::{
-    format_size_gb, join_workers_timeout, progress_bar_view, status_line_lang, verify_line,
-    AppState, Checksums, ClusterSize, DiskView, FileSystem, PartitionScheme, Status,
-    StatusLineInput, TargetSystem, WorkerKind, WorkerRegistry, WriteMode,
+    format_eta, format_size_gb, join_workers_timeout, progress_bar_view_lang, status_line_lang,
+    verify_line_for_state, AppState, Checksums, ClusterSize, DiskView, FileSystem, PartitionScheme,
+    Status, StatusLineInput, TargetSystem, UiChanges, UiSnapshot, WorkerKind, WorkerRegistry,
+    WriteMode,
+};
+use crate::subclass::{
+    def_subclass_proc as DefSubclassProc, set_window_subclass as SetWindowSubclass,
 };
 use crate::theme::{
-    colorref, Theme, ThemeMode, KB_DANGER, KB_DISABLED, KB_GREEN, KB_GREEN_PRESSED, KB_ON_GREEN,
-    KB_VERIFY_ERR_DARK, KB_VERIFY_OK_DARK, VERSION,
+    colorref, progress_paint, ProgressState, Theme, ThemeMode, KB_DISABLED, KB_GREEN,
+    KB_GREEN_PRESSED, KB_ON_GREEN, KB_TEXT_BLACK, KB_TEXT_WHITE, VERSION,
 };
 use crate::uia::{self, UiaControlKind};
 use crate::winutil::{
-    checkbox_checked, combo_add, combo_get, combo_set, ctl, delete_font, dpi_scale, get_text,
-    hinstance, make_font, make_font_mono, make_font_symbol, pcw, set_checkbox, set_text, sx, wide,
-    ST_BORDER, ST_LEFT, ST_RIGHT, ST_TABSTOP, ST_VSCROLL,
+    checkbox_checked, combo_add, combo_get, combo_set, ctl, current_dpi, delete_font, dpi_scale,
+    draw_modern_button, draw_modern_progress, get_text, handle_dpi_changed, hinstance, make_font,
+    make_font_mono, make_font_symbol, pcw, set_checkbox, set_text, sx, sxw, wide,
+    ControlVisualState, ST_BORDER, ST_LEFT, ST_RIGHT, ST_TABSTOP, ST_VSCROLL,
 };
 use crate::wue_ext;
 
@@ -135,6 +144,8 @@ const ID_SUBTITLE: u32 = 129;
 const ID_VERSION: u32 = 130;
 const ID_SECTION_DRIVE: u32 = 133;
 const ID_SECTION_FORMAT: u32 = 134;
+const ID_SECTION_STATUS: u32 = 135;
+const ID_HASH_BTN: u32 = 136;
 
 const WM_APP_PROGRESS: u32 = WM_APP + 1;
 const WM_APP_VERIFY_PROGRESS: u32 = WM_APP + 2;
@@ -159,35 +170,54 @@ const WM_GETOBJECT: u32 = 61;
 // `PBM_GETPOS` (1032) — the progress-bar position message; the UIA
 // provider reads it live, so it must return `fraction * 100`.
 const PBM_GETPOS: u32 = 1032;
+// `WM_MOUSELEAVE` (0x02A3) — the `windows` crate does not expose it
+// as a named constant here, so the hover subclass defines it raw
+// like the other raw codes in this file (`EN_CHANGE` above).
+const WM_MOUSELEAVE: u32 = 0x02A3;
+/// Combo-box messages used by the change-only helpers in `update_ui`
+/// (V-01): read the item count / one item's text without rebuilding.
+const CB_GETCOUNT: u32 = 0x0146;
+const CB_GETLBTEXT: u32 = 0x0148;
+/// Subclass id for the START/CANCEL hover-tracking proc (`'HO'`).
+/// UIA uses `0x5549` (`'UI'`), so this cannot collide with it.
+const HOVER_SUBCLASS_ID: usize = 0x484F;
 
 const TIMER_ID: usize = 1;
 // Main window (outer) size — Rufus `IDD_DIALOG` 232×326 DLU, dialog
 // font Segoe UI Symbol 9pt (base unit X=7, Y=15 @96 DPI: px =
 // DLU_x × 7/4, py = DLU_y × 15/8), so the Rufus client is 406×611 px
 // @100%. KalaBoot adds its own 44 px crow header above the Rufus
-// body, two 20 px section headers inside it, and the icon row + log
-// + status + footer below the buttons, so the client is 406×677 px
-// @100% (406×627 with the 50 px danger slot hidden);
-// `layout_dynamic` collapses the danger slot back to 627 (outer 666).
+// body, three 18 px section headers inside it ("Drive Properties" /
+// "Format Options" / "Status" — the Status header is new in the
+// UI/UX redesign, video D-06), and the icon row + log + status +
+// footer below the buttons, so the client is 406×680 px @100%
+// (406×632 with the 48 px danger slot hidden);
+// `layout_dynamic` collapses the danger slot back to 632 (outer 671).
 //
 // The window MUST fit the work area, not the screen: on a 1366×768
 // display the taskbar leaves ~728 px usable, and the old 753 px
 // window slid its footer behind the taskbar (see
 // docs/ui-size-fit-report.md). The fit is bought with tighter
-// section headers (23→20 px), a one-line log (28→18 px), a smaller
-// progress→START gap (23→11 px), a 44 px danger panel (was 48) and a
-// 4 px bottom margin (was 6) — no control is dropped and no label
+// section headers (23→18 px), a one-line log (28→18 px), a smaller
+// progress→START gap (23→4 px), a 44 px danger panel (was 48) and a
+// 2 px bottom margin (was 6) — no control is dropped and no label
 // is clipped. `fitted_layout` shrinks the log further (down to
 // LOG_MIN_H) when the work area is shorter still.
+//
+// Bengali line height (audit P1-5): Nirmala UI 12 px needs ~18 px
+// and 14 px needs ~21 px, so field labels are 17 px tall and the
+// subtitle 18 px; the 12 px glyphs are top-aligned in their statics,
+// so a label rect that ends exactly where its field starts still
+// leaves ~3 px of visible gap.
 const WIN_W: i32 = 422;
 /// Non-client height (title bar + borders) in 96-DPI px, from the
 /// measured 753−714 on the old layout: client = outer − 39.
 const NONCLIENT_H: i32 = 39;
-/// Bottom margin below the footer, in the client (was 6 px).
-const BOTTOM_MARGIN: i32 = 4;
-/// Section-header row height (was 23 px — the 12 px bold label fits
-/// in 20 px with room, even in Bengali).
-const SECTION_H: i32 = 20;
+/// Bottom margin below the footer, in the client (was 6 px, then 4).
+const BOTTOM_MARGIN: i32 = 2;
+/// Section-header row height (was 23 px, then 20 — the 12 px bold
+/// label fits in 18 px with room, even in Bengali).
+const SECTION_H: i32 = 18;
 /// Danger panel height (was 48 px — its two lines of 12 px bold fit
 /// in 44 px).
 const DANGER_H: i32 = 44;
@@ -197,33 +227,57 @@ const LOG_H: i32 = 18;
 const LOG_MIN_H: i32 = 14;
 /// The danger slot `layout_dynamic` collapses when the panel is
 /// hidden: panel height + the gap between it and the progress bar.
-const DANGER_SLOT: i32 = DANGER_H + 6;
+const DANGER_SLOT: i32 = DANGER_H + 4;
 /// Header separator line (WM_PAINT), and the header height.
 const HEADER_SEP_Y: i32 = 44;
-/// Full-layout Y positions (96-DPI px, client) of the controls
-/// `layout_dynamic` moves — the single source of truth, used by both
-/// `create_controls` and `layout_dynamic` so they can never drift
-/// apart. `shift` (−DANGER_SLOT when the danger panel is hidden)
-/// is added to each; the log shrink is subtracted from the status
-/// line and footer as well (see `fitted_layout`).
-const PROGRESS_Y: i32 = 546;
-const START_Y: i32 = 574;
-const ICON_ROW_Y: i32 = 597;
-const LOG_Y: i32 = 623;
-const STATUS_Y: i32 = 643;
-const FOOTER_Y: i32 = 659;
+/// Full-layout Y positions (96-DPI px, client) of the controls —
+/// the single source of truth, used by both `create_controls` and
+/// `layout_dynamic` so they can never drift apart. The bottom half
+/// also takes `shift` (−DANGER_SLOT when the danger panel is
+/// hidden); the log shrink is subtracted from the status line and
+/// footer as well (see `fitted_layout`).
+const SECTION_DRIVE_Y: i32 = 48;
+const DEVICE_LABEL_Y: i32 = 70;
+const DEVICE_Y: i32 = 87;
+const BOOT_LABEL_Y: i32 = 112;
+const BOOT_Y: i32 = 129;
+const IMAGE_LABEL_Y: i32 = 154;
+const IMAGE_Y: i32 = 171;
+const PART_LABEL_Y: i32 = 196;
+const PART_Y: i32 = 213;
+const ADV_DRIVE_Y: i32 = 238;
+const ADV_INFO_Y: i32 = 259;
+const SECTION_FORMAT_Y: i32 = 278;
+const VOL_LABEL_Y: i32 = 300;
+const VOL_Y: i32 = 317;
+const FS_LABEL_Y: i32 = 342;
+const FS_Y: i32 = 359;
+const ADV_FORMAT_Y: i32 = 384;
+const QUICK_Y: i32 = 409;
+const EXTENDED_Y: i32 = 428;
+const BAD_Y: i32 = 447;
+const SECTION_STATUS_Y: i32 = 472;
+const VERIFY_Y: i32 = 492;
+const DANGER_Y: i32 = 512;
+const PROGRESS_Y: i32 = 560;
+const START_Y: i32 = 581;
+const ICON_ROW_Y: i32 = 602;
+const LOG_Y: i32 = 628;
+const STATUS_Y: i32 = 648;
+const FOOTER_Y: i32 = 664;
 /// Header text rects — title −22 px (was −24: the −24 font's line box
 /// overflowed its 26 px static, so the title glyphs sat on the
-/// subtitle) and subtitle one row higher, so the glyphs sit ~6 px
-/// apart with ~3 px clear of the separator (measured on the user
+/// subtitle). The title starts at y=0 and the subtitle at y=24 with
+/// an 18 px rect, so the subtitle's Bengali descenders fit and it
+/// still ends 2 px above the separator (measured on the user
 /// screenshot, docs/ui-size-fit-report.md).
-const TITLE_Y: i32 = 2;
+const TITLE_Y: i32 = 0;
 const TITLE_H: i32 = 24;
-const SUBTITLE_Y: i32 = 26;
-const SUBTITLE_H: i32 = 14;
+const SUBTITLE_Y: i32 = 24;
+const SUBTITLE_H: i32 = 18;
 /// Main window (outer) height, derived from the bottom chain so the
 /// two can never drift apart: footer + bottom margin + non-client
-/// chrome. Evaluates to 716 px — the fit target for a 768 px screen.
+/// chrome. Evaluates to 719 px — the fit target for a 768 px screen.
 const WIN_H: i32 = FOOTER_Y + 14 + BOTTOM_MARGIN + NONCLIENT_H;
 
 // ---------------------------------------------------------------------------
@@ -233,6 +287,8 @@ const WIN_H: i32 = FOOTER_Y + 14 + BOTTOM_MARGIN + NONCLIENT_H;
 struct Handles {
     device: HWND,
     boot: HWND,
+    /// `#` checksum button in the boot row (video D-07).
+    hash_btn: HWND,
     image_option: HWND,
     partition: HWND,
     target: HWND,
@@ -254,6 +310,22 @@ struct Handles {
     log: HWND,
     status_line: HWND,
     footer: HWND,
+    /// Section headers — needed by `layout_dynamic` (full relayout
+    /// on DPI change) and by `WM_CTLCOLORSTATIC` (transparent
+    /// background so the WM_PAINT divider shows through, P1-4).
+    section_drive: HWND,
+    section_format: HWND,
+    section_status: HWND,
+    /// Field labels — no control ids of their own, so they are kept
+    /// here for the full relayout on DPI change.
+    device_label: HWND,
+    boot_label: HWND,
+    image_label: HWND,
+    partition_label: HWND,
+    target_label: HWND,
+    volume_label_label: HWND,
+    fs_label: HWND,
+    cluster_label: HWND,
 }
 
 struct App {
@@ -304,6 +376,28 @@ struct App {
     danger_visible: bool,
     adv_drive_open: bool,
     adv_format_open: bool,
+    /// Hover state for the owner-drawn START/CANCEL buttons
+    /// (interaction V-13): set by the hover subclass proc
+    /// (`hover_subclass_proc`), read by `WM_DRAWITEM`.
+    hover_start: bool,
+    hover_cancel: bool,
+    /// Last UI snapshot for the change-only `update_ui()` (V-01):
+    /// `None` until the first paint, then the snapshot the previous
+    /// call stored (see `UiSnapshot::diff` in `state.rs`).
+    last_ui_snapshot: Option<UiSnapshot>,
+    /// FIDO download in progress (there is no `Status::Downloading`
+    /// variant — `state.rs` work): while set, `update_ui()` paints
+    /// the bar / status line from these stored values instead of
+    /// from `Status`, so the 1 s timer tick can no longer clobber
+    /// the download progress back to READY (V-02).
+    downloading: bool,
+    download_fraction: f32,
+    download_text: String,
+    /// Which label the bottom-right button currently paints
+    /// (`false` = CLOSE, `true` = CANCEL): `update_ui()` invalidates
+    /// the button only when this flips, so the label follows
+    /// `AppState::close_cancel_key()` (V-06).
+    cancel_label_is_cancel: bool,
     /// FIDO script URL found by the background FIDO check (`None`
     /// until `WM_APP_FIDO_READY` reports one); the SELECT button
     /// becomes a split button when this is set.
@@ -322,7 +416,14 @@ struct App {
 impl App {
     fn new(hwnd: HWND) -> App {
         let os_dark = os_is_dark();
-        let theme = Theme::resolve(ThemeMode::System, os_dark);
+        // High contrast wins over the OS dark/light setting: the
+        // user asked Windows for their own system palette, so the
+        // app honours it from the first paint (C1 `high_contrast_theme`).
+        let theme = if darkmode_ext::is_high_contrast() {
+            darkmode_ext::high_contrast_theme()
+        } else {
+            Theme::resolve(ThemeMode::System, os_dark)
+        };
         App {
             hwnd,
             state: AppState::default(),
@@ -351,6 +452,13 @@ impl App {
             danger_visible: false,
             adv_drive_open: false,
             adv_format_open: true,
+            hover_start: false,
+            hover_cancel: false,
+            last_ui_snapshot: None,
+            downloading: false,
+            download_fraction: 0.0,
+            download_text: String::new(),
+            cancel_label_is_cancel: false,
             fido_url: None,
             boot_check_pending: false,
             speed_test: SpeedTestUiState::default(),
@@ -418,27 +526,407 @@ struct ProgressView {
     /// Track colour, taken from the resolved theme (`Theme::track`) —
     /// the paint code must not hard-code the track hex again.
     track: u32,
-    /// Border colour, taken from the resolved theme (`Theme::border`).
+    /// Border colour, taken from the resolved theme (`Theme::border`),
+    /// or `KB_DANGER` for the error state (see [`progress_paint`]).
     border: u32,
+    /// Fill colour (`KB_GREEN`, or `KB_DANGER` for the error state) —
+    /// resolved by [`progress_paint`], never hard-coded in the paint code.
+    fill: u32,
 }
 static PROGRESS_VIEW: LazyLock<Mutex<ProgressView>> = LazyLock::new(|| {
     Mutex::new(ProgressView {
-        fraction: 1.0,
+        // Idle READY is an EMPTY bar (0%), not a full green one:
+        // a full green bar before anything ran is a false success
+        // signal (Rufus idle shows an empty track, video f_009).
+        fraction: 0.0,
         text: "READY".to_string(),
         dark: true,
         track: 0x00_00_00,
         border: 0x6E_6E_73,
+        fill: KB_GREEN,
     })
 });
 
-fn set_progress_view(fraction: f32, text: String, dark: bool, track: u32, border: u32) {
+fn set_progress_view(fraction: f32, text: String, dark: bool, track: u32, border: u32, fill: u32) {
     if let Ok(mut v) = PROGRESS_VIEW.lock() {
         v.fraction = fraction.clamp(0.0, 1.0);
         v.text = text;
         v.dark = dark;
         v.track = track;
         v.border = border;
+        v.fill = fill;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Change-only helpers (interaction V-01) + small label normalisers
+// ---------------------------------------------------------------------------
+
+/// `SetWindowTextW` only when the text actually differs: an
+/// unconditional write on the volume edit throws the caret back to
+/// the start while the user types, and on a static it is a redundant
+/// paint. The comparison is the guarantee — callers may compute the
+/// text every tick and still write only on change.
+fn set_text_if_changed(hwnd: HWND, text: &str) {
+    if get_text(hwnd) != text {
+        set_text(hwnd, text);
+    }
+}
+
+/// `EnableWindow` only when the state actually differs (V-01/V-05):
+/// a redundant enable call is cheap, but a state change is the only
+/// thing that must repaint — and the check documents the intent.
+fn set_enabled(hwnd: HWND, enable: bool) {
+    unsafe {
+        if IsWindowEnabled(hwnd).as_bool() != enable {
+            let _ = EnableWindow(hwnd, BOOL::from(enable));
+        }
+    }
+}
+
+/// Item count of a combo box (`CB_GETCOUNT`).
+fn combo_count(hwnd: HWND) -> i32 {
+    unsafe { SendMessageW(hwnd, CB_GETCOUNT, WPARAM(0), LPARAM(0)).0 as i32 }
+}
+
+/// Text of combo-box item `index`, or an empty string. Labels are
+/// short (the longest is the ISO file name, ~200 chars), so a fixed
+/// 512-char buffer is plenty — no length query needed.
+fn combo_item_text(hwnd: HWND, index: i32) -> String {
+    unsafe {
+        let mut buf = vec![0u16; 512];
+        let got = SendMessageW(
+            hwnd,
+            CB_GETLBTEXT,
+            WPARAM(index as usize),
+            LPARAM(buf.as_mut_ptr() as isize),
+        )
+        .0 as i32;
+        if got <= 0 {
+            return String::new();
+        }
+        String::from_utf16_lossy(&buf[..(got as usize).min(buf.len())])
+    }
+}
+
+/// `true` when the combo's items are exactly `items`, in order.
+fn combo_items_match(hwnd: HWND, items: &[&str]) -> bool {
+    if combo_count(hwnd) as usize != items.len() {
+        return false;
+    }
+    items
+        .iter()
+        .enumerate()
+        .all(|(i, want)| combo_item_text(hwnd, i as i32) == *want)
+}
+
+/// Rebuild a combo's items only when they actually differ (V-01):
+/// `CB_RESETCONTENT` closes an open dropdown, so rebuilding every
+/// timer tick is what made the dropdown snap shut mid-use. The
+/// selection is set only when it differs, for the same reason.
+fn rebuild_combo_if_changed(hwnd: HWND, items: &[&str], sel: i32) {
+    if !combo_items_match(hwnd, items) {
+        unsafe {
+            SendMessageW(hwnd, CB_RESETCONTENT, WPARAM(0), LPARAM(0));
+        }
+        for item in items {
+            combo_add(hwnd, item);
+        }
+    }
+    if combo_get(hwnd) != sel {
+        combo_set(hwnd, sel);
+    }
+}
+
+/// Add `items` to an empty combo (the no-device restore: the items
+/// were cleared while no device was present, and must come back when
+/// one appears — video D-04). Returns `true` when items were added,
+/// so the caller knows the selection must be re-synced.
+fn ensure_combo_items(hwnd: HWND, items: &[&str]) -> bool {
+    if combo_count(hwnd) == 0 {
+        for item in items {
+            combo_add(hwnd, item);
+        }
+        true
+    } else {
+        false
+    }
+}
+
+/// Force an advanced-toggle chevron to the state it describes
+/// (video D-12): closed → `⌄` (opens downward), open → `⌃`.
+/// The i18n strings for the drive toggle are swapped at the source
+/// ("show" carries `⌃`, "hide" carries `⌄` — the format toggle is
+/// already right), so the chevron is normalised here, at the paint
+/// site, instead of trusting the string. Idempotent: applying it
+/// twice yields the same label. (The i18n table itself is C4-owned
+/// and should be fixed there too.)
+fn adv_toggle_label(raw: &str, open: bool) -> String {
+    let want = if open { '⌃' } else { '⌄' };
+    let mut chars = raw.chars();
+    match chars.next() {
+        Some(c) if c == '⌃' || c == '⌄' => {
+            let mut out = String::with_capacity(raw.len());
+            out.push(want);
+            out.push_str(chars.as_str());
+            out
+        }
+        _ => raw.to_string(),
+    }
+}
+
+/// Strip the "Bad blocks: " / "খারাপ ব্লক: " prefix from a bad-passes
+/// item (video D-13): the checkbox already says it, so the combo
+/// reads "1 pass" / "2 passes" / "4 passes" instead of repeating it.
+fn short_pass_label(raw: &str) -> String {
+    raw.strip_prefix("Bad blocks: ")
+        .or_else(|| raw.strip_prefix("খারাপ ব্লক: "))
+        .unwrap_or(raw)
+        .to_string()
+}
+
+/// Map the app `Status` to the paint state C1's `progress_paint`
+/// resolves (`theme::ProgressState`): idle READY is empty, a
+/// finished hash / write is full green, a failure is full red
+/// (video D-05 / D-19, audit V-04 / V-05).
+fn progress_state_for(status: &Status, percent: f32) -> ProgressState {
+    match status {
+        Status::Ready => ProgressState::Idle,
+        Status::VerifyingIso | Status::Writing { .. } | Status::VerifyingAfterWrite => {
+            ProgressState::Fraction((percent / 100.0).clamp(0.0, 1.0))
+        }
+        Status::Verified | Status::Done => ProgressState::Complete,
+        Status::VerifyFailed(_) | Status::Error(_) | Status::Cancelled => ProgressState::Error,
+    }
+}
+
+/// Register the resolved theme with the dark-mode subclass, so its
+/// `WM_CTLCOLOR*` pass-through answers with the KalaBoot palette
+/// instead of the Rufus one (C1 contract). Must run AFTER
+/// `apply_dark_mode`, which registers `Theme::black()`/`white()` on
+/// its own — under high contrast that registration is wrong (the
+/// high-contrast theme is neither), so the exact resolved theme is
+/// re-registered here.
+fn register_theme() {
+    darkmode_ext::set_kb_theme(app_lock().theme);
+}
+
+/// Open the Checksum dialog for the current ISO (the `#` button and
+/// the info button share this — video D-07).
+fn show_checksums_for_current_iso(hwnd: HWND) {
+    let (theme, sums) = {
+        let g = app_lock();
+        let sums = g.state.iso_checksums.as_ref().map(|c| ChecksumSet {
+            md5: c.md5.clone(),
+            sha1: c.sha1.clone(),
+            sha256: c.sha256.clone(),
+            sha512: c.sha512.clone(),
+        });
+        (g.theme, sums)
+    };
+    show_checksum(hwnd, theme, ui_lang(), sums.as_ref());
+}
+
+/// Install the hover-tracking subclass on START/CANCEL (V-13).
+/// Uses `crate::subclass` (runtime-resolved comctl32 v6, classic
+/// fallback) — never the windows-crate `SetWindowSubclass` directly:
+/// a static import of it is what made the loader abort with
+/// "Entry Point Not Found / GetWindowSubclass" on the user's PC.
+fn install_hover_subclass(start: HWND, cancel: HWND) {
+    unsafe {
+        let _ = SetWindowSubclass(
+            start,
+            Some(hover_subclass_proc),
+            HOVER_SUBCLASS_ID,
+            ID_START as usize,
+        );
+        let _ = SetWindowSubclass(
+            cancel,
+            Some(hover_subclass_proc),
+            HOVER_SUBCLASS_ID,
+            ID_CANCEL as usize,
+        );
+    }
+}
+
+/// Hover-tracking subclass proc for START/CANCEL: `WM_MOUSEMOVE`
+/// sets the hover flag and arms `TrackMouseEvent` for `WM_MOUSELEAVE`,
+/// which clears it again. The button is invalidated on each flip so
+/// `WM_DRAWITEM` repaints with the hover border (`draw_modern_button`
+/// shows the focus colour as the border while hovered). Everything
+/// else forwards to `DefSubclassProc`; the `App` lock is never held
+/// across that call. `dw_ref_data` is the button id (`ID_START` /
+/// `ID_CANCEL`).
+unsafe extern "system" fn hover_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _uid_subclass: usize,
+    dw_ref_data: usize,
+) -> LRESULT {
+    match msg {
+        WM_MOUSEMOVE => {
+            let id = dw_ref_data as u32;
+            let already_hovering = {
+                let g = app_lock();
+                if id == ID_START {
+                    g.hover_start
+                } else {
+                    g.hover_cancel
+                }
+            };
+            if !already_hovering {
+                {
+                    let mut g = app_lock();
+                    if id == ID_START {
+                        g.hover_start = true;
+                    } else {
+                        g.hover_cancel = true;
+                    }
+                }
+                unsafe {
+                    let mut tme = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    let _ = TrackMouseEvent(&mut tme);
+                    let _ = InvalidateRect(hwnd, None, TRUE);
+                }
+            }
+            DefSubclassProc(hwnd, msg, wparam, lparam)
+        }
+        WM_MOUSELEAVE => {
+            let id = dw_ref_data as u32;
+            {
+                let mut g = app_lock();
+                if id == ID_START {
+                    g.hover_start = false;
+                } else {
+                    g.hover_cancel = false;
+                }
+            }
+            unsafe {
+                let _ = InvalidateRect(hwnd, None, TRUE);
+            }
+            DefSubclassProc(hwnd, msg, wparam, lparam)
+        }
+        _ => DefSubclassProc(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Rebuild all six fonts at the current DPI and re-apply them to
+/// every control (`WM_DPICHANGED` handler). New fonts are created
+/// first and the old ones deleted last, so no control is ever left
+/// font-less; no Win32 call runs while the `App` lock is held (see
+/// the WM_CREATE deadlock note in `create_controls`).
+fn rebuild_fonts(hwnd: HWND) {
+    let new_fonts = (
+        make_font(false, -12),
+        make_font(true, -12),
+        make_font(true, -22),
+        make_font(false, -14),
+        make_font_symbol(false, -12),
+        make_font_mono(false, -12),
+    );
+    let (old_fonts, mut targets) = {
+        let mut g = app_lock();
+        let old = (
+            g.font,
+            g.font_bold,
+            g.font_title,
+            g.font_subtitle,
+            g.font_symbol,
+            g.font_mono,
+        );
+        g.font = new_fonts.0;
+        g.font_bold = new_fonts.1;
+        g.font_title = new_fonts.2;
+        g.font_subtitle = new_fonts.3;
+        g.font_symbol = new_fonts.4;
+        g.font_mono = new_fonts.5;
+        let Some(hd) = g.handles.as_ref() else {
+            return;
+        };
+        // (control, font) — every control `create_controls` built,
+        // with the same font it was created with.
+        let font = new_fonts.0;
+        let font_bold = new_fonts.1;
+        let font_mono = new_fonts.5;
+        let targets: Vec<(HWND, HFONT)> = vec![
+            (hd.device_label, font),
+            (hd.boot_label, font),
+            (hd.image_label, font),
+            (hd.partition_label, font),
+            (hd.target_label, font),
+            (hd.volume_label_label, font),
+            (hd.fs_label, font),
+            (hd.cluster_label, font),
+            (hd.device, font),
+            (hd.boot, font),
+            (hd.hash_btn, font),
+            (hd.image_option, font),
+            (hd.partition, font),
+            (hd.target, font),
+            (hd.adv_drive, font),
+            (hd.adv_drive_info, font),
+            (hd.volume_label, font),
+            (hd.file_system, font),
+            (hd.cluster, font),
+            (hd.adv_format, font),
+            (hd.quick_format, font),
+            (hd.extended_label, font),
+            (hd.bad_blocks, font),
+            (hd.bad_passes, font),
+            (hd.verify, font),
+            (hd.danger, font_bold),
+            (hd.section_drive, font_bold),
+            (hd.section_format, font_bold),
+            (hd.section_status, font_bold),
+            (hd.start, font_bold),
+            (hd.cancel, font_bold),
+            (hd.log, font_mono),
+            (hd.status_line, font),
+            (hd.footer, font),
+        ];
+        (old, targets)
+    };
+    // Controls looked up by id (title / subtitle / version / SELECT /
+    // icon row) — `GetDlgItem` needs no lock.
+    let font = new_fonts.0;
+    let font_bold = new_fonts.1;
+    let font_title = new_fonts.2;
+    let font_subtitle = new_fonts.3;
+    let font_symbol = new_fonts.4;
+    for (id, f) in [
+        (ID_TITLE, font_title),
+        (ID_SUBTITLE, font_subtitle),
+        (ID_VERSION, font),
+        (ID_SELECT, font_bold),
+        (ID_THEME_BTN, font_symbol),
+        (ID_INFO_BTN, font_symbol),
+        (ID_SETTINGS_BTN, font_symbol),
+        (ID_REFRESH_BTN, font_symbol),
+        (ID_SAVE_LOG_BTN, font_symbol),
+        (ID_SPEED_TEST, font),
+    ] {
+        if let Ok(ctl_hwnd) = unsafe { GetDlgItem(hwnd, id as i32) } {
+            targets.push((ctl_hwnd, f));
+        }
+    }
+    for (ctl_hwnd, f) in targets {
+        unsafe {
+            let _ = SendMessageW(ctl_hwnd, WM_SETFONT, WPARAM(f.0 as usize), LPARAM(1));
+        }
+    }
+    delete_font(old_fonts.0);
+    delete_font(old_fonts.1);
+    delete_font(old_fonts.2);
+    delete_font(old_fonts.3);
+    delete_font(old_fonts.4);
+    delete_font(old_fonts.5);
 }
 
 // ---------------------------------------------------------------------------
@@ -581,30 +1069,6 @@ fn apply_disks(disks: Vec<Disk>) {
     }
     log_line(&t1(ui_lang(), "log_devices_found", &count.to_string()));
     update_ui();
-}
-
-fn pick_save_log_file(parent: HWND) -> Option<PathBuf> {
-    let mut buf = [0u16; 260];
-    let filter =
-        wide("Log files (*.log)\0*.log\0Text files (*.txt)\0*.txt\0All files (*.*)\0*.*\0\0");
-    let file = wide("kalaboot.log");
-    buf[..file.len().min(259)].copy_from_slice(&file[..file.len().min(259)]);
-    let mut ofn = OPENFILENAMEW {
-        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: parent,
-        lpstrFilter: pcw(&filter),
-        nFilterIndex: 1,
-        lpstrFile: windows::core::PWSTR(buf.as_mut_ptr()),
-        nMaxFile: buf.len() as u32,
-        Flags: OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST,
-        ..Default::default()
-    };
-    let ok = unsafe { GetSaveFileNameW(&mut ofn).as_bool() };
-    if !ok {
-        return None;
-    }
-    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    Some(PathBuf::from(String::from_utf16_lossy(&buf[..end])))
 }
 
 fn pick_iso_file(parent: HWND) -> Option<PathBuf> {
@@ -1442,7 +1906,7 @@ fn shrink_for(desired: i32, avail: i32) -> i32 {
 /// Outer height (96-DPI px) + log height the layout wants right now,
 /// after shrinking the log just enough for the window to fit the
 /// work area. On the user's 1366×768 screen the work area is ~728 px
-/// and the full layout (716 px) needs no shrink; on a shorter work
+/// and the full layout (719 px) needs no shrink; on a shorter work
 /// area the log gives up to LOG_H − LOG_MIN_H px before the window
 /// itself would have to clip.
 fn fitted_layout(danger: bool) -> (i32, i32) {
@@ -1454,8 +1918,13 @@ fn fitted_layout(danger: bool) -> (i32, i32) {
     (desired - shrink, LOG_H - shrink)
 }
 
-/// Reposition the lower half (and the window height) when the danger
-/// panel appears/disappears, so no empty gap is left behind.
+/// Reposition the whole window (and its height) when the danger
+/// panel appears/disappears, and on DPI change — every control is
+/// placed from the layout constants, so `create_controls` and this
+/// function can never drift apart. The danger panel's `shift`
+/// (−DANGER_SLOT when hidden) applies to the bottom half only; the
+/// log shrink is subtracted from the status line and footer as well
+/// (see `fitted_layout`).
 fn layout_dynamic() {
     let (danger, hwnd) = {
         let g = app_lock();
@@ -1469,58 +1938,114 @@ fn layout_dynamic() {
     let shrink = (WIN_H + shift) - outer_h;
     let g = app_lock();
     let Some(hd) = g.handles.as_ref() else { return };
-    // BUG FIX (Wine repro): this used to pass x=0 without
-    // `SWP_NOMOVE`, so every call moved the progress bar, START,
-    // CANCEL and all four icon-row buttons to x=0 — they piled on
-    // top of each other and START vanished under CANCEL. Only the
-    // Y position moves here; X must stay where `create_controls`
-    // put the control. `y` is a 96-DPI value, scaled here.
-    let move_to = |hwnd: HWND, y: i32| unsafe {
+    // Place a control at its 96-DPI rect, edge-consistent at
+    // fractional DPI (layout audit P2-7): `sxw` keeps the right
+    // margin from drifting by rounding, like `ctl` does at creation.
+    // (The old code passed x=0 without `SWP_NOMOVE` here, so every
+    // call moved the bottom controls to x=0 and they piled on top of
+    // each other — START vanished under CANCEL. Every rect here is
+    // explicit, so that bug cannot come back.)
+    let place = |hwnd: HWND, x: i32, y: i32, w: i32, h: i32| unsafe {
         let _ = SetWindowPos(
             hwnd,
             HWND::default(),
-            0,
+            sx(x),
             sx(y),
-            0,
-            0,
-            SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOMOVE,
-        );
-    };
-    move_to(hd.progress, PROGRESS_Y + shift);
-    move_to(hd.start, START_Y + shift);
-    move_to(hd.cancel, START_Y + shift);
-    // The log is the elastic element: it moves AND resizes. Its X and
-    // width are the design values (14 / 378) — passing them explicitly
-    // is safe, unlike the old x=0 bug above, because they are the
-    // values `create_controls` used.
-    unsafe {
-        let _ = SetWindowPos(
-            hd.log,
-            HWND::default(),
-            sx(14),
-            sx(LOG_Y + shift),
-            sx(378),
-            sx(log_h),
+            sxw(x, w),
+            sxw(y, h),
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
+    };
+    // Right-edge-anchored buttons (C1 `scaled_right_edge_for_dpi`):
+    // the left x is the scaled right edge minus the width, so the
+    // right margin equals the left margin at every DPI instead of
+    // drifting by rounding. CANCEL's right edge is 31 px from the
+    // window's right edge (422 − (312 + 79)), SELECT's 28 px
+    // (422 − (315 + 79)), `#`'s 115 px (422 − (281 + 26)).
+    let dpi = current_dpi();
+    let cancel_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 31 + 79, dpi);
+    let select_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 28 + 79, dpi);
+    let hash_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 115 + 26, dpi);
+    let place_anchored = |hwnd: HWND, x_px: i32, lx: i32, y: i32, w: i32, h: i32| unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            HWND::default(),
+            x_px,
+            sx(y),
+            sxw(lx, w),
+            sxw(y, h),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    };
+    // Header.
+    if let Ok(title) = unsafe { GetDlgItem(hwnd, ID_TITLE as i32) } {
+        place(title, 78, TITLE_Y, 220, TITLE_H);
     }
-    move_to(hd.status_line, STATUS_Y + shift - shrink);
-    move_to(hd.footer, FOOTER_Y + shift - shrink);
+    if let Ok(subtitle) = unsafe { GetDlgItem(hwnd, ID_SUBTITLE as i32) } {
+        place(subtitle, 80, SUBTITLE_Y, 240, SUBTITLE_H);
+    }
+    if let Ok(version) = unsafe { GetDlgItem(hwnd, ID_VERSION as i32) } {
+        place(version, 318, 10, 74, 16);
+    }
+    // Drive section.
+    place(hd.section_drive, 14, SECTION_DRIVE_Y, 378, SECTION_H);
+    place(hd.device_label, 14, DEVICE_LABEL_Y, 168, 17);
+    place(hd.device, 14, DEVICE_Y, 378, 140);
+    place(hd.boot_label, 14, BOOT_LABEL_Y, 168, 17);
+    place(hd.boot, 14, BOOT_Y, 259, 140);
+    place_anchored(hd.hash_btn, hash_x, 281, BOOT_Y, 26, 19);
+    if let Ok(select) = unsafe { GetDlgItem(hwnd, ID_SELECT as i32) } {
+        place_anchored(select, select_x, 315, BOOT_Y, 79, 19);
+    }
+    place(hd.image_label, 14, IMAGE_LABEL_Y, 168, 17);
+    place(hd.image_option, 14, IMAGE_Y, 378, 140);
+    place(hd.partition_label, 14, PART_LABEL_Y, 168, 17);
+    place(hd.target_label, 224, PART_LABEL_Y, 168, 17);
+    place(hd.partition, 14, PART_Y, 168, 140);
+    place(hd.target, 224, PART_Y, 168, 140);
+    place(hd.adv_drive, 14, ADV_DRIVE_Y, 300, 19);
+    place(hd.adv_drive_info, 14, ADV_INFO_Y, 378, 17);
+    // Format section.
+    place(hd.section_format, 14, SECTION_FORMAT_Y, 378, SECTION_H);
+    place(hd.volume_label_label, 14, VOL_LABEL_Y, 168, 17);
+    place(hd.volume_label, 14, VOL_Y, 378, 19);
+    place(hd.fs_label, 14, FS_LABEL_Y, 168, 17);
+    place(hd.cluster_label, 224, FS_LABEL_Y, 168, 17);
+    place(hd.file_system, 14, FS_Y, 168, 140);
+    place(hd.cluster, 224, FS_Y, 168, 140);
+    place(hd.adv_format, 14, ADV_FORMAT_Y, 320, 19);
+    place(hd.quick_format, 14, QUICK_Y, 378, 19);
+    place(hd.extended_label, 14, EXTENDED_Y, 378, 19);
+    place(hd.bad_blocks, 14, BAD_Y, 196, 19);
+    place(hd.bad_passes, 224, BAD_Y, 168, 140);
+    // Status section.
+    place(hd.section_status, 14, SECTION_STATUS_Y, 378, SECTION_H);
+    place(hd.verify, 14, VERIFY_Y, 378, 18);
+    place(hd.danger, 14, DANGER_Y, 378, DANGER_H);
+    // Bottom half — shifted up when the danger panel is hidden.
+    place(hd.progress, 14, PROGRESS_Y + shift, 378, 17);
+    place(hd.start, 217, START_Y + shift, 79, 19);
+    place_anchored(hd.cancel, cancel_x, 312, START_Y + shift, 79, 19);
     // The icon row moves too — all six buttons, including save-log
     // and speed-test (they were missing here, so they stayed behind
     // when the window collapsed).
-    for id in [
-        ID_THEME_BTN,
-        ID_INFO_BTN,
-        ID_SETTINGS_BTN,
-        ID_REFRESH_BTN,
-        ID_SAVE_LOG_BTN,
-        ID_SPEED_TEST,
+    for (id, x, w) in [
+        (ID_THEME_BTN, 14, 24),
+        (ID_INFO_BTN, 46, 24),
+        (ID_SETTINGS_BTN, 78, 24),
+        (ID_REFRESH_BTN, 110, 24),
+        (ID_SAVE_LOG_BTN, 142, 24),
+        (ID_SPEED_TEST, 182, 92),
     ] {
-        if let Ok(btn) = unsafe { GetDlgItem(g.hwnd, id as i32) } {
-            move_to(btn, ICON_ROW_Y + shift);
+        if let Ok(btn) = unsafe { GetDlgItem(hwnd, id as i32) } {
+            place(btn, x, ICON_ROW_Y + shift, w, 24);
         }
     }
+    // The log is the elastic element: it moves AND resizes. Its X and
+    // width are the design values (14 / 378).
+    place(hd.log, 14, LOG_Y + shift, 378, log_h);
+    place(hd.status_line, 14, STATUS_Y + shift - shrink, 378, 14);
+    place(hd.footer, 14, FOOTER_Y + shift - shrink, 378, 14);
     unsafe {
         let _ = ShowWindow(hd.danger, if danger { SW_SHOW } else { SW_HIDE });
         let _ = SetWindowPos(
@@ -1537,261 +2062,447 @@ fn layout_dynamic() {
 }
 
 fn update_ui() {
-    let snapshot = {
-        let g = app_lock();
-        let s = &g.state;
-        (
-            s.start_enabled(),
-            s.selected_disk_blocked(),
-            s.status.clone(),
-            s.iso_path.clone(),
-            s.iso_verified,
-            s.iso_sha256.clone(),
-            s.partition_scheme,
-            s.target_system,
-            s.format.file_system,
-            s.format.cluster_size,
-            s.format.quick_format,
-            s.format.create_extended_label,
-            s.format.check_bad_blocks,
-            s.format.volume_label.clone(),
-            s.image_option.clone(),
-            s.iso_is_windows,
-            s.current_file.clone(),
-            s.current_file_size,
-            s.percent,
-            s.bytes_per_sec,
-            s.eta_secs,
-            s.disks.len(),
-            s.elapsed_secs,
-            g.theme.dark,
-            g.theme.track,
-            g.theme.border,
-            g.danger_visible,
-            g.hwnd,
-        )
-    };
+    // Snapshot the paint inputs under one short lock, then work from
+    // the copies: no Win32 call below runs while `App` is locked.
+    // The state clone and the snapshot are taken together, so the
+    // verify line (`verify_line_for_state`, which reads `AppState`)
+    // and the diff can never disagree about the state.
     let (
-        start_enabled,
-        blocked,
-        status,
-        iso_path,
-        iso_verified,
-        iso_sha256,
-        partition,
-        target,
-        fs,
-        cluster,
-        quick,
-        extended,
-        bad_blocks,
-        volume_label,
-        image_option,
-        is_windows,
-        current_file,
-        current_file_size,
-        percent,
-        bytes_per_sec,
-        eta_secs,
-        device_count,
-        elapsed_secs,
+        lang,
+        theme,
         dark,
         track,
-        border,
-        danger_was_visible,
         hwnd,
-    ) = snapshot;
-
+        writing,
+        downloading,
+        download_fraction,
+        download_text,
+        want_cancel,
+        state,
+        snapshot,
+    ) = {
+        let g = app_lock();
+        let lang = Lang::from_code(&g.language);
+        let state = g.state.clone();
+        let snapshot = UiSnapshot::capture(&state, lang);
+        (
+            lang,
+            g.theme,
+            g.theme.dark,
+            g.theme.track,
+            g.hwnd,
+            state.writing,
+            g.downloading,
+            g.download_fraction,
+            g.download_text.clone(),
+            state.close_cancel_key() == "cancel",
+            state,
+            snapshot,
+        )
+    };
+    // Copy the handles out (HWND is `Copy`), then update the danger
+    // flag under the lock.
+    let hd = {
+        let mut g = app_lock();
+        let Some(h) = g.handles.as_ref() else {
+            return;
+        };
+        let hd = (
+            h.start,
+            h.cancel,
+            h.device,
+            h.boot,
+            h.hash_btn,
+            h.image_option,
+            h.partition,
+            h.target,
+            h.file_system,
+            h.cluster,
+            h.volume_label,
+            h.quick_format,
+            h.extended_label,
+            h.bad_blocks,
+            h.bad_passes,
+            h.verify,
+            h.danger,
+            h.progress,
+            h.status_line,
+            h.adv_drive,
+            h.adv_format,
+        );
+        if snapshot.danger_visible != g.danger_visible {
+            g.danger_visible = snapshot.danger_visible;
+        }
+        hd
+    };
     let (
         hd_start,
-        hd_verify,
+        hd_cancel,
+        hd_device,
         hd_boot,
-        hd_status,
+        hd_hash,
+        hd_image,
         hd_partition,
         hd_target,
         hd_fs,
         hd_cluster,
-        hd_image,
         hd_volume,
         hd_quick,
         hd_extended,
         hd_bad,
         hd_bad_passes,
+        hd_verify,
         hd_danger,
         hd_progress,
-    ) = {
+        hd_status,
+        hd_adv_drive,
+        hd_adv_format,
+    ) = hd;
+    // Which parts changed since the last call (C4 `UiSnapshot::diff`;
+    // `UiChanges::all()` on the first call or a language switch).
+    // The new snapshot is stored even when nothing was written, so
+    // the next call still compares against the latest state.
+    let changes = {
         let mut g = app_lock();
-        let Some(hd) = g.handles.as_ref() else {
-            return;
+        let changes = match &g.last_ui_snapshot {
+            Some(old) => snapshot.diff(old),
+            None => UiChanges::all(),
         };
-        // Copy the HWNDs out first (they are `Copy`), then mutate the state.
-        let copied = (
-            hd.start,
-            hd.verify,
-            hd.boot,
-            hd.status_line,
-            hd.partition,
-            hd.target,
-            hd.file_system,
-            hd.cluster,
-            hd.image_option,
-            hd.volume_label,
-            hd.quick_format,
-            hd.extended_label,
-            hd.bad_blocks,
-            hd.bad_passes,
-            hd.danger,
-            hd.progress,
-        );
-        let danger_now = blocked;
-        if danger_now != danger_was_visible {
-            g.danger_visible = danger_now;
-        }
-        copied
+        g.last_ui_snapshot = Some(snapshot.clone());
+        changes
     };
-    let danger_now = blocked;
-    let need_layout = danger_now != danger_was_visible;
+    let has_device = snapshot.device_count > 0;
 
-    unsafe {
-        let _ = EnableWindow(hd_start, BOOL::from(start_enabled));
-    }
-    // Danger panel.
-    set_text(hd_danger, t(ui_lang(), "danger_blocked"));
-    // Verify line.
-    let verify_text = match (&status, iso_verified) {
-        (Status::VerifyingIso, _) => verify_line(percent, bytes_per_sec, eta_secs),
-        (Status::VerifyFailed(e), _) => format!("SHA-256: FAILED — {e}"),
-        (_, true) => format!(
-            "SHA-256: PASS ✓  {}",
-            iso_sha256.clone().unwrap_or_default()
-        ),
-        _ => {
-            if iso_path.is_some() {
-                "SHA-256: not verified yet".to_string()
-            } else {
-                t(ui_lang(), "verify_select").to_string()
+    // Write pass — only when something actually changed
+    // (`UiChanges::any()`); every write below is itself
+    // flag-gated, so skipping the pass on a no-change tick
+    // changes nothing. The enable rules below still run on
+    // every call (busy/download transitions are not in the
+    // snapshot diff).
+    if changes.any() {
+        // Danger panel: text + layout shift, only when its visibility
+        // (or the language) changed.
+        if changes.danger_panel {
+            set_text_if_changed(hd_danger, t(lang, "danger_blocked"));
+        }
+
+        // Verify line, localised (`verify_line_for_state`). The PASS form
+        // keeps the short form — the full 64-char hash clips in the
+        // 378 px line; it stays in the Log and the Checksum dialog
+        // (interaction V-11, C2 decision).
+        if changes.verify_line {
+            let mut line = verify_line_for_state(lang, &state);
+            if state.iso_verified {
+                if let Some(pos) = line.find('✓') {
+                    line.truncate(pos + '✓'.len_utf8());
+                }
+            }
+            set_text_if_changed(hd_verify, &line);
+        }
+
+        // Boot combo shows the ISO file name, with ✓ once verified —
+        // rebuilt only when the ISO or its verified state changed, so
+        // an open dropdown never snaps shut on a timer tick (V-01).
+        if changes.boot_combo {
+            let shown = match &snapshot.iso_path {
+                Some(path) => {
+                    let name = PathBuf::from(path)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path.clone());
+                    if snapshot.iso_verified {
+                        format!("✓  {name}")
+                    } else {
+                        name
+                    }
+                }
+                None => t(lang, "boot_placeholder").to_string(),
+            };
+            rebuild_combo_if_changed(hd_boot, &[&shown], 0);
+        }
+
+        // Image option combo: ISO (file-copy) vs DD (raw copy).
+        if changes.image_combo {
+            // Item 0 is the ISO-mode label ("Standard Windows installation"
+            // for Windows ISOs, "Standard installation" otherwise).
+            let item0: &str = match snapshot.write_mode {
+                WriteMode::Iso => &snapshot.image_option,
+                WriteMode::Dd => "Standard Windows installation",
+                WriteMode::WindowsToGo => "Standard Windows installation",
+            };
+            let mut items: Vec<&str> = vec![item0, "DD Image (raw copy)"];
+            // Windows ISOs offer a third choice: Windows To Go (DISM apply).
+            if snapshot.iso_is_windows {
+                items.push("Windows To Go");
+            }
+            let sel = match snapshot.write_mode {
+                WriteMode::Dd => 1,
+                WriteMode::WindowsToGo => 2,
+                WriteMode::Iso => 0,
+            };
+            rebuild_combo_if_changed(hd_image, &items, sel);
+        }
+
+        // Partition / Target / File system / Cluster (video D-04): with
+        // no device Rufus shows them empty and disabled; when a device
+        // appears the items come back and the selection is restored.
+        // The items are fixed (set at creation), so only the selection
+        // is synced — and only when it differs.
+        let part_items: [&str; 2] = [PartitionScheme::Gpt.label(), PartitionScheme::Mbr.label()];
+        let target_items: [&str; 3] = [
+            TargetSystem::UefiNonCsm.label(),
+            TargetSystem::Bios.label(),
+            TargetSystem::UefiCsm.label(),
+        ];
+        let fs_items: [&str; 2] = [FileSystem::Ntfs.label(), FileSystem::Fat32.label()];
+        let cluster_items: [&str; 7] = [
+            ClusterSize::Default4096.label(),
+            ClusterSize::Bytes512.label(),
+            ClusterSize::Bytes1024.label(),
+            ClusterSize::Bytes2048.label(),
+            ClusterSize::Bytes8192.label(),
+            ClusterSize::Bytes16384.label(),
+            ClusterSize::Bytes32768.label(),
+        ];
+        if has_device {
+            let restored_part = ensure_combo_items(hd_partition, &part_items);
+            let restored_target = ensure_combo_items(hd_target, &target_items);
+            let restored_fs = ensure_combo_items(hd_fs, &fs_items);
+            let restored_cluster = ensure_combo_items(hd_cluster, &cluster_items);
+            if changes.partition_combo || restored_part {
+                let want = match snapshot.partition_scheme {
+                    PartitionScheme::Gpt => 0,
+                    PartitionScheme::Mbr => 1,
+                };
+                if combo_get(hd_partition) != want {
+                    combo_set(hd_partition, want);
+                }
+            }
+            if changes.target_combo || restored_target {
+                let want = match snapshot.target_system {
+                    TargetSystem::UefiNonCsm => 0,
+                    TargetSystem::Bios => 1,
+                    TargetSystem::UefiCsm => 2,
+                };
+                if combo_get(hd_target) != want {
+                    combo_set(hd_target, want);
+                }
+            }
+            if changes.fs_combo || restored_fs {
+                let want = match snapshot.file_system {
+                    FileSystem::Ntfs => 0,
+                    FileSystem::Fat32 => 1,
+                };
+                if combo_get(hd_fs) != want {
+                    combo_set(hd_fs, want);
+                }
+            }
+            if changes.cluster_combo || restored_cluster {
+                let want = match snapshot.cluster_size {
+                    ClusterSize::Default4096 => 0,
+                    ClusterSize::Bytes512 => 1,
+                    ClusterSize::Bytes1024 => 2,
+                    ClusterSize::Bytes2048 => 3,
+                    ClusterSize::Bytes8192 => 4,
+                    ClusterSize::Bytes16384 => 5,
+                    ClusterSize::Bytes32768 => 6,
+                };
+                if combo_get(hd_cluster) != want {
+                    combo_set(hd_cluster, want);
+                }
+            }
+        } else {
+            // No device: clear the items (once — the count check is the
+            // guard, so this is not a rebuild every tick).
+            for hd_combo in [hd_partition, hd_target, hd_fs, hd_cluster] {
+                if combo_count(hd_combo) > 0 {
+                    unsafe {
+                        SendMessageW(hd_combo, CB_RESETCONTENT, WPARAM(0), LPARAM(0));
+                    }
+                }
             }
         }
-    };
-    set_text(hd_verify, &verify_text);
-    // Boot combo shows the ISO file name, with ✓ once verified.
-    if let Some(path) = &iso_path {
-        let name = PathBuf::from(path)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.clone());
-        let shown = if iso_verified {
-            format!("✓  {name}")
-        } else {
-            name
-        };
-        unsafe {
-            SendMessageW(hd_boot, CB_RESETCONTENT, WPARAM(0), LPARAM(0));
+
+        // Volume label: written only when the state changed (V-01) —
+        // and even then only when the edit text actually differs, so a
+        // keystroke the user just typed (EN_CHANGE already updated the
+        // state) never throws the caret back to the start.
+        if changes.volume_label {
+            set_text_if_changed(hd_volume, &snapshot.volume_label);
         }
-        combo_add(hd_boot, &shown);
-        combo_set(hd_boot, 0);
+
+        // Checkboxes: written only when the state changed, and only
+        // when the checked state actually differs.
+        if changes.checkboxes {
+            if checkbox_checked(hd_quick) != snapshot.quick_format {
+                set_checkbox(hd_quick, snapshot.quick_format);
+            }
+            if checkbox_checked(hd_extended) != snapshot.create_extended_label {
+                set_checkbox(hd_extended, snapshot.create_extended_label);
+            }
+            if checkbox_checked(hd_bad) != snapshot.check_bad_blocks {
+                set_checkbox(hd_bad, snapshot.check_bad_blocks);
+            }
+        }
     }
-    // Combos / fields follow the state (Auto Mode may have changed them).
-    combo_set(
-        hd_partition,
-        match partition {
-            PartitionScheme::Gpt => 0,
-            PartitionScheme::Mbr => 1,
-        },
+
+    // Enable rules (V-05 / D-04) — evaluated every call through
+    // `set_enabled`, because the busy / download / device-count
+    // transitions are not in the snapshot diff: a flag-gated write
+    // here would leave controls enabled while a verify runs.
+    // Rufus greys the whole dialog while an operation runs; the log
+    // stays readable (read-only) and CANCEL stays clickable.
+    let busy = writing || snapshot.status.is_busy() || downloading;
+    set_enabled(hd_start, snapshot.start_enabled && !busy);
+    set_enabled(hd_device, !busy);
+    set_enabled(hd_boot, !busy);
+    if let Ok(select) = unsafe { GetDlgItem(hwnd, ID_SELECT as i32) } {
+        set_enabled(select, !busy);
+    }
+    set_enabled(hd_hash, snapshot.iso_path.is_some() && !busy);
+    set_enabled(hd_image, has_device && !busy);
+    set_enabled(hd_partition, has_device && !busy);
+    set_enabled(hd_target, has_device && !busy);
+    set_enabled(hd_fs, has_device && !busy);
+    set_enabled(hd_cluster, has_device && !busy);
+    set_enabled(hd_volume, has_device && !busy);
+    set_enabled(hd_quick, !busy);
+    set_enabled(hd_extended, !busy);
+    set_enabled(hd_bad, has_device && !busy);
+    set_enabled(
+        hd_bad_passes,
+        snapshot.check_bad_blocks && has_device && !busy,
     );
-    combo_set(
-        hd_target,
-        match target {
-            TargetSystem::UefiNonCsm => 0,
-            TargetSystem::Bios => 1,
-            TargetSystem::UefiCsm => 2,
-        },
-    );
-    combo_set(
-        hd_fs,
-        match fs {
-            FileSystem::Ntfs => 0,
-            FileSystem::Fat32 => 1,
-        },
-    );
-    combo_set(
-        hd_cluster,
-        match cluster {
-            ClusterSize::Default4096 => 0,
-            ClusterSize::Bytes512 => 1,
-            ClusterSize::Bytes1024 => 2,
-            ClusterSize::Bytes2048 => 3,
-            ClusterSize::Bytes8192 => 4,
-            ClusterSize::Bytes16384 => 5,
-            ClusterSize::Bytes32768 => 6,
-        },
-    );
-    set_text(hd_volume, &volume_label);
-    // Image option combo: ISO (file-copy) vs DD (raw copy).
-    let write_mode = {
-        let g = app_lock();
-        g.state.write_mode
+    set_enabled(hd_adv_drive, !busy);
+    set_enabled(hd_adv_format, !busy);
+    for id in [
+        ID_THEME_BTN,
+        ID_INFO_BTN,
+        ID_SETTINGS_BTN,
+        ID_REFRESH_BTN,
+        ID_SAVE_LOG_BTN,
+        ID_SPEED_TEST,
+    ] {
+        if let Ok(btn) = unsafe { GetDlgItem(hwnd, id as i32) } {
+            set_enabled(btn, !busy);
+        }
+    }
+
+    // `#` button: `#` until the ISO is verified, then `✓` (D-07).
+    set_text_if_changed(hd_hash, if snapshot.iso_verified { "✓" } else { "#" });
+
+    // CLOSE/CANCEL label (V-06): follows `close_cancel_key()` —
+    // CANCEL while a write or verify runs, CLOSE otherwise. The
+    // button is invalidated only when the label flips; `WM_DRAWITEM`
+    // reads the key live on every paint.
+    {
+        let mut g = app_lock();
+        if g.cancel_label_is_cancel != want_cancel {
+            g.cancel_label_is_cancel = want_cancel;
+            unsafe {
+                let _ = InvalidateRect(hd_cancel, None, TRUE);
+            }
+        }
+    }
+
+    // Progress bar. While an ISO hash runs the bar fills with the
+    // live verify percent (a static 0.0 would leave it empty for the
+    // whole hash — the video bug). The fraction and colours come from
+    // C1 `progress_paint`, never from the raw status fraction: idle
+    // READY is an empty bar (D-05), a finished hash / write is full
+    // green (D-19), a failure is full red.
+    if changes.progress {
+        let (bar_fraction, bar_text, paint) = if downloading {
+            // FIDO download (V-02): the stored download values win —
+            // the status is still Ready, so the status-derived bar
+            // would say READY and erase the download progress.
+            let paint = progress_paint(&theme, ProgressState::Fraction(download_fraction));
+            (download_fraction, download_text.clone(), paint)
+        } else {
+            let (_, bar_text) = progress_bar_view_lang(lang, &snapshot.status, snapshot.percent);
+            let paint = progress_paint(
+                &theme,
+                progress_state_for(&snapshot.status, snapshot.percent),
+            );
+            (paint.fraction, bar_text, paint)
+        };
+        // Invalidate only when the painted view actually changed.
+        let view_changed = {
+            let v = progress_lock();
+            (v.fraction - bar_fraction).abs() > f32::EPSILON
+                || v.text != bar_text
+                || v.fill != paint.fill
+                || v.border != paint.border
+                || v.track != track
+                || v.dark != dark
+        };
+        if view_changed {
+            set_progress_view(
+                bar_fraction,
+                bar_text.clone(),
+                dark,
+                track,
+                paint.border,
+                paint.fill,
+            );
+            // Keep the progress control's accessible name in sync
+            // with what it paints: screen readers announce the
+            // window text (MSAA accName).
+            set_text_if_changed(hd_progress, &bar_text);
+            unsafe {
+                let _ = InvalidateRect(hd_progress, None, TRUE);
+            }
+        }
+        // Taskbar progress (Rufus `UpdateProgress`, rufus.c:3067-3216).
+        // Not during a download: the download handler owns the
+        // taskbar then, and the Ready status would clear it.
+        if !downloading {
+            let (tb_state, tb_percent) =
+                crate::taskbar::progress_for_status(&snapshot.status, snapshot.percent);
+            let _ = crate::taskbar::win::set_progress_percent(hwnd, tb_state, tb_percent);
+        }
+    }
+
+    // Bottom status line — computed every call (not gated on
+    // `changes.status_line`): the "Using image:" override depends on
+    // the ISO path, which the snapshot diff does not flag for the
+    // status line, so gating on it would leave the line stale after
+    // an ISO is picked (the idle form reads only device count and
+    // elapsed time). The write itself is still change-only
+    // (`set_text_if_changed`).
+    let status_text = if downloading {
+        download_text
+    } else if snapshot.iso_path.is_some() && snapshot.current_file.is_empty() {
+        let file_name = snapshot
+            .iso_path
+            .as_ref()
+            .map(|p| {
+                PathBuf::from(p)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| p.clone())
+            })
+            .unwrap_or_default();
+        format!(
+            "{} • {}",
+            t1(lang, "status_using_image", &file_name),
+            format_eta(snapshot.elapsed_secs)
+        )
+    } else {
+        status_line_lang(StatusLineInput {
+            lang,
+            current_file: &snapshot.current_file,
+            current_file_size: snapshot.current_file_size,
+            percent: snapshot.percent,
+            bytes_per_sec: snapshot.bytes_per_sec,
+            eta_secs: snapshot.eta_secs,
+            device_count: snapshot.device_count,
+            elapsed_secs: snapshot.elapsed_secs,
+        })
     };
-    unsafe {
-        SendMessageW(hd_image, CB_RESETCONTENT, WPARAM(0), LPARAM(0));
-    }
-    // Item 0 is the ISO-mode label ("Standard Windows installation"
-    // for Windows ISOs, "Standard installation" otherwise).
-    combo_add(
-        hd_image,
-        match write_mode {
-            WriteMode::Iso => &image_option,
-            WriteMode::Dd => "Standard Windows installation",
-            WriteMode::WindowsToGo => "Standard Windows installation",
-        },
-    );
-    combo_add(hd_image, "DD Image (raw copy)");
-    // Windows ISOs offer a third choice: Windows To Go (DISM apply).
-    if is_windows {
-        combo_add(hd_image, "Windows To Go");
-    }
-    combo_set(
-        hd_image,
-        match write_mode {
-            WriteMode::Dd => 1,
-            WriteMode::WindowsToGo => 2,
-            WriteMode::Iso => 0,
-        },
-    );
-    set_checkbox(hd_quick, quick);
-    set_checkbox(hd_extended, extended);
-    set_checkbox(hd_bad, bad_blocks);
-    unsafe {
-        let _ = EnableWindow(hd_bad_passes, BOOL::from(bad_blocks));
-    }
-    // Progress bar + bottom status line. While an ISO hash runs the
-    // bar fills with the live verify percent (a static 0.0 would leave
-    // it empty for the whole hash — the video bug).
-    let (bar_fraction, bar_text) = progress_bar_view(&status, percent);
-    set_progress_view(bar_fraction, bar_text.clone(), dark, track, border);
-    // Keep the progress control's accessible name in sync with what it
-    // paints: screen readers announce the window text (MSAA accName).
-    set_text(hd_progress, &bar_text);
-    unsafe {
-        let _ = InvalidateRect(hd_progress, None, TRUE);
-    }
-    // Taskbar progress (Rufus `UpdateProgress`, rufus.c:3067-3216).
-    let (tb_state, tb_percent) = crate::taskbar::progress_for_status(&status, percent);
-    let _ = crate::taskbar::win::set_progress_percent(hwnd, tb_state, tb_percent);
-    set_text(
-        hd_status,
-        &status_line_lang(StatusLineInput {
-            lang: ui_lang(),
-            current_file: &current_file,
-            current_file_size,
-            percent,
-            bytes_per_sec,
-            eta_secs,
-            device_count,
-            elapsed_secs,
-        }),
-    );
-    if need_layout {
+    set_text_if_changed(hd_status, &status_text);
+
+    if changes.danger_panel {
         layout_dynamic();
     }
 }
@@ -1825,17 +2536,21 @@ fn create_controls(
     let font_mono = fonts.5;
     // Rufus `IDD_DIALOG` geometry (see docs/rufus-original-sizes.md):
     // dialog font Segoe UI Symbol 9pt → base unit X=7, Y=15 @96 DPI,
-    // px = DLU_x × 7/4, py = DLU_y × 15/8. Client 406×677 px @100%
-    // (406×627 with the danger slot collapsed). Margins 14 px,
-    // label→field gap 2 px, field→label gap 6 px, checkbox pitch
+    // px = DLU_x × 7/4, py = DLU_y × 15/8. Client 406×680 px @100%
+    // (406×632 with the danger slot collapsed). Margins 14 px,
+    // label→field gap 0 px (the 17 px label rect ends where the field
+    // starts; the 12 px glyphs are top-aligned, so ~3 px of visible
+    // gap remains), field→label gap 6 px, checkbox pitch
     // 19 px, half-column width 168 px, right column x=224 (gap
     // 42 px). KalaBoot keeps its own 44 px crow header above the
     // Rufus body, the full-width Device/Image combos and the icon
     // row + log + status + footer below the buttons; the danger
-    // slot (DANGER_H px + 6 px gap) is hidden by default and
-    // `layout_dynamic` collapses it. Two section headers
-    // ("Drive Properties" / "Format Options", SECTION_H rows)
-    // sit inside the body.
+    // slot (DANGER_H px + 4 px gap) is hidden by default and
+    // `layout_dynamic` collapses it. Three section headers
+    // ("Drive Properties" / "Format Options" / "Status", SECTION_H
+    // rows) sit inside the body. All Y positions come from the
+    // layout constants (SECTION_DRIVE_Y … FOOTER_Y) — the same ones
+    // `layout_dynamic` uses, so the two can never drift apart.
     let m = 14;
     let w = 378;
 
@@ -1870,13 +2585,16 @@ fn create_controls(
 
     // Section header "Drive Properties" (Figma + Rufus `IDD_DIALOG`):
     // bold label on the left, divider line to its right (painted in
-    // WM_PAINT). 23 px row; everything below shifts down 24 px.
-    ctl(
+    // WM_PAINT). SECTION_H row; everything below shifts with it.
+    // The header paints on a transparent background (WM_CTLCOLORSTATIC
+    // returns a hollow brush), so the divider shows through instead
+    // of being covered by the static's background (layout P1-4).
+    let section_drive = ctl(
         "STATIC",
         t(lang, "section_drive_properties"),
         ST_LEFT,
         m,
-        48,
+        SECTION_DRIVE_Y,
         378,
         SECTION_H,
         hwnd,
@@ -1884,14 +2602,14 @@ fn create_controls(
         font_bold,
     );
 
-    ctl(
+    let device_label = ctl(
         "STATIC",
         &locale.text("device"),
         ST_LEFT,
         m,
-        73,
+        DEVICE_LABEL_Y,
         168,
-        15,
+        17,
         hwnd,
         0,
         font,
@@ -1901,7 +2619,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        90,
+        DEVICE_Y,
         w,
         140,
         hwnd,
@@ -1910,14 +2628,14 @@ fn create_controls(
     );
     crate::startup::startup_log("create_controls: device combo created");
 
-    ctl(
+    let boot_label = ctl(
         "STATIC",
         &locale.text("boot_selection"),
         ST_LEFT,
         m,
-        115,
+        BOOT_LABEL_Y,
         168,
-        15,
+        17,
         hwnd,
         0,
         font,
@@ -1927,7 +2645,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        132,
+        BOOT_Y,
         259,
         140,
         hwnd,
@@ -1936,12 +2654,27 @@ fn create_controls(
     );
     combo_add(boot, t(lang, "boot_placeholder"));
     combo_set(boot, 0);
+    // `#` checksum button (video D-07): between the boot combo and
+    // SELECT — `#` until the ISO is verified, then `✓`; click starts
+    // the checksum, or opens the Checksum dialog when verified.
+    let hash_btn = ctl(
+        "BUTTON",
+        "#",
+        BS_PUSHBUTTON | ST_TABSTOP,
+        281,
+        BOOT_Y,
+        26,
+        19,
+        hwnd,
+        ID_HASH_BTN,
+        font,
+    );
     ctl(
         "BUTTON",
         t(lang, "select"),
         BS_PUSHBUTTON | ST_TABSTOP,
         315,
-        132,
+        BOOT_Y,
         79,
         19,
         hwnd,
@@ -1950,14 +2683,14 @@ fn create_controls(
     );
     crate::startup::startup_log("create_controls: boot row done");
 
-    ctl(
+    let image_label = ctl(
         "STATIC",
         t(lang, "image_option"),
         ST_LEFT,
         m,
-        157,
+        IMAGE_LABEL_Y,
         168,
-        15,
+        17,
         hwnd,
         0,
         font,
@@ -1967,7 +2700,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        174,
+        IMAGE_Y,
         w,
         140,
         hwnd,
@@ -1979,26 +2712,26 @@ fn create_controls(
     combo_set(image_option, 0);
     crate::startup::startup_log("create_controls: image option done");
 
-    ctl(
+    let partition_label = ctl(
         "STATIC",
         &locale.text("partition_scheme"),
         ST_LEFT,
         m,
-        199,
+        PART_LABEL_Y,
         168,
-        15,
+        17,
         hwnd,
         0,
         font,
     );
-    ctl(
+    let target_label = ctl(
         "STATIC",
         &locale.text("target_system"),
         ST_LEFT,
         224,
-        199,
+        PART_LABEL_Y,
         168,
-        15,
+        17,
         hwnd,
         0,
         font,
@@ -2008,7 +2741,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        216,
+        PART_Y,
         168,
         140,
         hwnd,
@@ -2023,7 +2756,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         224,
-        216,
+        PART_Y,
         168,
         140,
         hwnd,
@@ -2038,10 +2771,10 @@ fn create_controls(
 
     let adv_drive = ctl(
         "BUTTON",
-        t(lang, "show_adv_drive"),
+        &adv_toggle_label(t(lang, "show_adv_drive"), false),
         BS_FLAT | ST_TABSTOP,
         m,
-        241,
+        ADV_DRIVE_Y,
         300,
         19,
         hwnd,
@@ -2053,9 +2786,9 @@ fn create_controls(
         "",
         ST_LEFT,
         m,
-        262,
+        ADV_INFO_Y,
         w,
-        15,
+        17,
         hwnd,
         ID_ADV_DRIVE_INFO,
         font,
@@ -2065,15 +2798,15 @@ fn create_controls(
     }
     crate::startup::startup_log("create_controls: adv drive done");
 
-    // Section header "Format Options": SECTION_H row at y=279 (2 px below
-    // the advanced-drive info line); Volume label and everything
+    // Section header "Format Options": SECTION_H row 2 px below
+    // the advanced-drive info line; Volume label and everything
     // below shift down with it.
-    ctl(
+    let section_format = ctl(
         "STATIC",
         t(lang, "section_format_options"),
         ST_LEFT,
         m,
-        279,
+        SECTION_FORMAT_Y,
         378,
         SECTION_H,
         hwnd,
@@ -2081,14 +2814,14 @@ fn create_controls(
         font_bold,
     );
 
-    ctl(
+    let volume_label_label = ctl(
         "STATIC",
         &locale.text("volume_label"),
         ST_LEFT,
         m,
-        304,
+        VOL_LABEL_Y,
         168,
-        15,
+        17,
         hwnd,
         0,
         font,
@@ -2098,7 +2831,7 @@ fn create_controls(
         "WINDOWS11_23H2",
         ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ST_TABSTOP,
         m,
-        321,
+        VOL_Y,
         w,
         19,
         hwnd,
@@ -2107,26 +2840,26 @@ fn create_controls(
     );
     crate::startup::startup_log("create_controls: volume label done");
 
-    ctl(
+    let fs_label = ctl(
         "STATIC",
         &locale.text("file_system"),
         ST_LEFT,
         m,
-        350,
+        FS_LABEL_Y,
         168,
-        15,
+        17,
         hwnd,
         0,
         font,
     );
-    ctl(
+    let cluster_label = ctl(
         "STATIC",
         &locale.text("cluster_size"),
         ST_LEFT,
         224,
-        350,
+        FS_LABEL_Y,
         168,
-        15,
+        17,
         hwnd,
         0,
         font,
@@ -2136,7 +2869,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
-        367,
+        FS_Y,
         168,
         140,
         hwnd,
@@ -2152,7 +2885,7 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         224,
-        367,
+        FS_Y,
         168,
         140,
         hwnd,
@@ -2176,10 +2909,10 @@ fn create_controls(
 
     let adv_format = ctl(
         "BUTTON",
-        t(lang, "hide_adv_format"),
+        &adv_toggle_label(t(lang, "hide_adv_format"), true),
         BS_FLAT | ST_TABSTOP,
         m,
-        392,
+        ADV_FORMAT_Y,
         320,
         19,
         hwnd,
@@ -2191,7 +2924,7 @@ fn create_controls(
         t(lang, "quick_format"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
         m,
-        417,
+        QUICK_Y,
         w,
         19,
         hwnd,
@@ -2204,7 +2937,7 @@ fn create_controls(
         t(lang, "extended_label"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
         m,
-        436,
+        EXTENDED_Y,
         w,
         19,
         hwnd,
@@ -2217,7 +2950,7 @@ fn create_controls(
         t(lang, "bad_blocks"),
         BS_AUTOCHECKBOX | ST_TABSTOP,
         m,
-        455,
+        BAD_Y,
         196,
         19,
         hwnd,
@@ -2229,36 +2962,53 @@ fn create_controls(
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         224,
-        455,
+        BAD_Y,
         168,
         140,
         hwnd,
         ID_BAD_PASSES,
         font,
     );
-    combo_add(bad_passes, t(lang, "bad_passes_1"));
-    combo_add(bad_passes, t(lang, "bad_passes_2"));
-    combo_add(bad_passes, t(lang, "bad_passes_4"));
+    // "Bad blocks: " is already on the checkbox (video D-13), so the
+    // combo reads "1 pass" / "2 passes" / "4 passes".
+    combo_add(bad_passes, &short_pass_label(t(lang, "bad_passes_1")));
+    combo_add(bad_passes, &short_pass_label(t(lang, "bad_passes_2")));
+    combo_add(bad_passes, &short_pass_label(t(lang, "bad_passes_4")));
     combo_set(bad_passes, 0);
     unsafe {
         let _ = EnableWindow(bad_passes, FALSE);
     }
     crate::startup::startup_log("create_controls: format options done");
 
+    // Section header "Status" (video D-06): the verify line and the
+    // danger panel live under it, like Rufus's status section.
+    let section_status = ctl(
+        "STATIC",
+        t(lang, "section_status"),
+        ST_LEFT,
+        m,
+        SECTION_STATUS_Y,
+        378,
+        SECTION_H,
+        hwnd,
+        ID_SECTION_STATUS,
+        font_bold,
+    );
+
     let verify = ctl(
         "STATIC",
         t(lang, "verify_select"),
         ST_LEFT,
         m,
-        480,
+        VERIFY_Y,
         w,
-        14,
+        18,
         hwnd,
         ID_VERIFY,
         font,
     );
     let danger = ctl(
-        "STATIC", "", ST_LEFT, m, 496, w, DANGER_H, hwnd, ID_DANGER, font_bold,
+        "STATIC", "", ST_LEFT, m, DANGER_Y, w, DANGER_H, hwnd, ID_DANGER, font_bold,
     );
     unsafe {
         let _ = ShowWindow(danger, SW_HIDE);
@@ -2396,7 +3146,7 @@ fn create_controls(
     );
     let footer = ctl(
         "STATIC",
-        &format!("KalaBoot v{VERSION}  •  WCAG 2.2 AA  •  Gate: WCAG 2.2, APCA supplementary"),
+        &t1(lang, "footer_text", VERSION),
         ST_LEFT,
         m,
         FOOTER_Y,
@@ -2410,6 +3160,7 @@ fn create_controls(
     Handles {
         device,
         boot,
+        hash_btn,
         image_option,
         partition,
         target,
@@ -2431,6 +3182,17 @@ fn create_controls(
         log,
         status_line: status_line_ctl,
         footer,
+        section_drive,
+        section_format,
+        section_status,
+        device_label,
+        boot_label,
+        image_label,
+        partition_label,
+        target_label,
+        volume_label_label,
+        fs_label,
+        cluster_label,
     }
 }
 
@@ -2502,31 +3264,24 @@ unsafe fn progress_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
             let view = progress_lock();
             let mut rect = RECT::default();
             let _ = GetClientRect(hwnd, &mut rect);
-            let track = view.track;
-            let track_brush = CreateSolidBrush(COLORREF(colorref(track)));
-            FillRect(hdc, &rect, track_brush);
-            let _ = DeleteObject(track_brush);
-            let fill_w = ((rect.right - rect.left) as f32 * view.fraction) as i32;
-            if fill_w > 0 {
-                let mut fill = rect;
-                fill.right = fill.left + fill_w;
-                let green = CreateSolidBrush(COLORREF(colorref(KB_GREEN)));
-                FillRect(hdc, &fill, green);
-                let _ = DeleteObject(green);
-            }
-            // 1 px border in the theme border colour (Figma: the track
-            // is a bordered field, not a bare rectangle).
-            let pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(view.border)));
-            let old_pen = SelectObject(hdc, pen);
-            let old_brush = SelectObject(hdc, GetStockObject(HOLLOW_BRUSH));
-            let _ = Rectangle(hdc, rect.left, rect.top, rect.right, rect.bottom);
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            let _ = DeleteObject(pen);
+            // Track + fill + 1 px border, rounded (C1
+            // `draw_modern_progress` — no text, the split-text paint
+            // below stays here).
+            draw_modern_progress(hdc, rect, view.fraction, view.fill, view.track, view.border);
+            // Fill boundary for the split text: `draw_modern_progress`
+            // fills from `left + 1` with `round((width − 2) ×
+            // fraction)` px, so the white-on-fill region ends there.
+            let width = rect.right - rect.left;
+            let fill_w = if view.fraction > 0.0 {
+                1 + ((width - 2) as f32 * view.fraction).round() as i32
+            } else {
+                0
+            };
             // Centred text, split at the fill boundary so it stays
             // readable on both halves (Figma behaviour): white over
-            // the green fill, theme text over the unfilled track
-            // (white in dark mode — the track is black there).
+            // the green fill (6.39:1; 5.74:1 on the red error fill),
+            // theme text over the unfilled track (white in dark mode
+            // — the track is black there).
             let font = CreateFontW(
                 sx(-12),
                 0,
@@ -2549,7 +3304,7 @@ unsafe fn progress_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
                 let _ = SaveDC(hdc);
                 let _ =
                     IntersectClipRect(hdc, rect.left, rect.top, rect.left + fill_w, rect.bottom);
-                SetTextColor(hdc, COLORREF(colorref(0xFF_FF_FF)));
+                SetTextColor(hdc, COLORREF(colorref(KB_ON_GREEN)));
                 let mut text = wide(&view.text);
                 let mut rc = rect;
                 DrawTextW(
@@ -2566,7 +3321,11 @@ unsafe fn progress_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
                     IntersectClipRect(hdc, rect.left + fill_w, rect.top, rect.right, rect.bottom);
                 SetTextColor(
                     hdc,
-                    COLORREF(colorref(if view.dark { 0xFF_FF_FF } else { 0x11_11_11 })),
+                    COLORREF(colorref(if view.dark {
+                        KB_TEXT_BLACK
+                    } else {
+                        KB_TEXT_WHITE
+                    })),
                 );
                 let mut text = wide(&view.text);
                 let mut rc = rect;
@@ -2802,6 +3561,27 @@ fn init_accessibility(hwnd: HWND) {
             let _ = create_tooltip(hwnd, btn, &spec, dpi_scale());
         }
     }
+    // Text buttons whose purpose the visible label does not explain:
+    // the `#` checksum button, the two advanced toggles, SELECT and
+    // the speed test. (Partial V-10: combo tooltips and the CSM help
+    // button are out of scope — there is no CSM help button on this
+    // window.)
+    let text_buttons: [(u32, &str); 5] = [
+        (ID_HASH_BTN, t(lang, "acc_checksum")),
+        (ID_ADV_DRIVE, t(lang, "acc_adv_toggle")),
+        (ID_ADV_FORMAT, t(lang, "acc_adv_toggle")),
+        (ID_SELECT, t(lang, "acc_select")),
+        (ID_SPEED_TEST, t(lang, "acc_speed_test")),
+    ];
+    for (id, name) in text_buttons {
+        if let Ok(btn) = unsafe { GetDlgItem(hwnd, id as i32) } {
+            let spec = TooltipSpec {
+                message: name.to_string(),
+                duration_ms: -1,
+            };
+            let _ = create_tooltip(hwnd, btn, &spec, dpi_scale());
+        }
+    }
     // START / CANCEL are owner-drawn: their window text is the
     // accessible name already, and they get a UIA provider.
     let (start, cancel, progress) = {
@@ -2876,7 +3656,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 g.font_mono = make_font_mono(false, -12);
                 g.bg_brush = CreateSolidBrush(COLORREF(colorref(g.theme.bg)));
                 g.field_brush = CreateSolidBrush(COLORREF(colorref(g.theme.field)));
-                g.danger_brush = CreateSolidBrush(COLORREF(colorref(KB_DANGER)));
+                g.danger_brush = CreateSolidBrush(COLORREF(colorref(g.theme.danger)));
                 g.state.format.volume_label = "WINDOWS11_23H2".to_string();
                 (
                     (
@@ -2911,8 +3691,27 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             // `InitDarkMode` / `SetDarkTitleBar`, via `crate::dwm`).
             let dark = app_lock().theme.dark;
             crate::dwm::win::apply_dark_mode(hwnd, dark);
+            // Register the exact resolved theme (high-contrast aware)
+            // AFTER `apply_dark_mode`, which registers black/white on
+            // its own — without this the subclass answers
+            // `WM_CTLCOLOR*` with the Rufus palette (video D-14:
+            // the START row painted as an empty #202020 bar).
+            register_theme();
             crate::startup::startup_log("WM_CREATE: dark mode applied");
             init_accessibility(hwnd);
+            // Hover tracking for the owner-drawn START/CANCEL
+            // buttons (V-13), then force their first owner-draw
+            // paint now that the theme is registered.
+            {
+                let g = app_lock();
+                if let Some(h) = g.handles.as_ref() {
+                    install_hover_subclass(h.start, h.cancel);
+                    unsafe {
+                        let _ = InvalidateRect(h.start, None, TRUE);
+                        let _ = InvalidateRect(h.cancel, None, TRUE);
+                    }
+                }
+            }
             crate::startup::startup_log("WM_CREATE: accessibility initialised");
             // Disk enumeration runs on a worker thread (see
             // `refresh_disks`): a slow drive must not block the
@@ -2983,7 +3782,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             };
             draw_crow(hdc, theme);
             // Separator under the header.
-            let pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(theme.border)));
+            let pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(theme.divider)));
             let old_pen = SelectObject(hdc, pen);
             let _ = MoveToEx(hdc, sx(14), sx(HEADER_SEP_Y), None);
             let _ = LineTo(hdc, sx(392), sx(HEADER_SEP_Y));
@@ -2993,14 +3792,15 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             // header row.
             let old_font = SelectObject(hdc, font_bold);
             for (label, y) in [
-                (t(lang, "section_drive_properties"), 48),
-                (t(lang, "section_format_options"), 279),
+                (t(lang, "section_drive_properties"), SECTION_DRIVE_Y),
+                (t(lang, "section_format_options"), SECTION_FORMAT_Y),
+                (t(lang, "section_status"), SECTION_STATUS_Y),
             ] {
                 let w = wide(label);
                 let mut size = SIZE::default();
                 if unsafe { GetTextExtentPoint32W(hdc, &w[..w.len() - 1], &mut size) }.as_bool() {
-                    let _ = MoveToEx(hdc, sx(14) + size.cx + sx(8), sx(y + 10), None);
-                    let _ = LineTo(hdc, sx(392), sx(y + 10));
+                    let _ = MoveToEx(hdc, sx(14) + size.cx + sx(8), sx(y + SECTION_H / 2), None);
+                    let _ = LineTo(hdc, sx(392), sx(y + SECTION_H / 2));
                 }
             }
             SelectObject(hdc, old_font);
@@ -3021,28 +3821,33 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 SetBkMode(hdc, TRANSPARENT);
                 return LRESULT(g.danger_brush.0 as isize);
             }
+            // Section headers (layout P1-4): transparent background
+            // (hollow brush) so the divider WM_PAINT drew behind
+            // them shows through — the old `bg_brush` return painted
+            // the static's rect opaque and covered the line, which
+            // is why the dividers were invisible. Text in the label
+            // token, not the body token.
+            if ctl_hwnd == hd.section_drive
+                || ctl_hwnd == hd.section_format
+                || ctl_hwnd == hd.section_status
+            {
+                SetTextColor(hdc, COLORREF(colorref(g.theme.label)));
+                SetBkMode(hdc, TRANSPARENT);
+                return LRESULT(GetStockObject(HOLLOW_BRUSH).0 as isize);
+            }
             if ctl_hwnd == hd.verify {
                 let (ok, failed) = match g.state.status {
                     Status::Verified => (true, false),
                     Status::VerifyFailed(_) => (false, true),
                     _ => (false, false),
                 };
-                // Dark mode: plain green/red as text is 3.10:1 /
-                // 3.45:1 on black (WCAG normal-text FAIL) — use the
-                // light tints (11.04:1 / 8.67:1). Light mode keeps the
-                // plain tokens (both pass on white).
+                // C1 tokens already carry the right tint per mode
+                // (light tint in dark mode, plain token in light
+                // mode — both ≥ 4.5:1 on their background).
                 let colour = if ok {
-                    if g.theme.dark {
-                        KB_VERIFY_OK_DARK
-                    } else {
-                        KB_GREEN
-                    }
+                    g.theme.verify_ok
                 } else if failed {
-                    if g.theme.dark {
-                        KB_VERIFY_ERR_DARK
-                    } else {
-                        KB_DANGER
-                    }
+                    g.theme.verify_err
                 } else {
                     g.theme.text
                 };
@@ -3094,8 +3899,30 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             let g = app_lock();
             let enabled = IsWindowEnabled(dis.hwndItem).as_bool();
             let pressed = dis.itemState.0 & 1 != 0;
-            let (bg, fg) = if id == ID_START {
+            let focused = dis.itemState.0 & 16 != 0;
+            let hovered = if id == ID_START {
+                g.hover_start
+            } else {
+                g.hover_cancel
+            };
+            // Label: CANCEL while a write or verify runs, CLOSE
+            // otherwise (`AppState::close_cancel_key`, V-06).
+            let label = if id == ID_START {
+                t(Lang::from_code(&g.language), "start")
+            } else {
+                t(Lang::from_code(&g.language), g.state.close_cancel_key())
+            };
+            // Colours come from the theme (C1 `draw_modern_button`
+            // paints the fill, border, text and focus ring itself).
+            let (fill, text) = if id == ID_START {
                 if !enabled {
+                    // Disabled START keeps its proven look — white
+                    // text on the grey fill (5.10:1). Passing
+                    // `disabled()` to `draw_modern_button` would
+                    // force `theme.disabled_text` (#808080 / #767676)
+                    // onto the same grey fill (~1.3:1, unreadable),
+                    // so the disabled button is painted as an
+                    // enabled one with no hover / focus instead.
                     (KB_DISABLED, KB_ON_GREEN)
                 } else if pressed {
                     (KB_GREEN_PRESSED, KB_ON_GREEN)
@@ -3103,34 +3930,31 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     (KB_GREEN, KB_ON_GREEN)
                 }
             } else if pressed {
-                (g.theme.border, g.theme.text)
+                (g.theme.cancel_pressed_bg, g.theme.cancel_pressed_text)
             } else {
                 (g.theme.cancel_bg, g.theme.text)
             };
-            let brush = CreateSolidBrush(COLORREF(colorref(bg)));
-            FillRect(dis.hDC, &dis.rcItem, brush);
-            let _ = DeleteObject(brush);
-            SetTextColor(dis.hDC, COLORREF(colorref(fg)));
-            SetBkMode(dis.hDC, TRANSPARENT);
-            let old = SelectObject(dis.hDC, g.font_bold);
-            let label = if id == ID_START {
-                t(Lang::from_code(&g.language), "start")
+            let state = if id == ID_START && !enabled {
+                ControlVisualState::enabled()
+            } else if enabled {
+                ControlVisualState::enabled()
+                    .with_hover(hovered)
+                    .with_pressed(pressed)
+                    .with_focused(focused)
             } else {
-                t(Lang::from_code(&g.language), "cancel")
+                ControlVisualState::disabled()
             };
-            let mut text = wide(label);
-            let mut rc = dis.rcItem;
-            DrawTextW(
+            draw_modern_button(
                 dis.hDC,
-                &mut text,
-                &mut rc,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                dis.rcItem,
+                fill,
+                text,
+                g.theme.border,
+                state,
+                &g.theme,
+                label,
+                g.font_bold,
             );
-            SelectObject(dis.hDC, old);
-            if dis.itemState.0 & 16 != 0 {
-                // Focus rectangle (WCAG 2.2, ≥ 3:1 focus indicator).
-                let _ = DrawFocusRect(dis.hDC, &dis.rcItem);
-            }
             LRESULT(1)
         }
         WM_COMMAND => {
@@ -3141,6 +3965,30 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 (ID_SELECT, BN_CLICKED) => {
                     if let Some(path) = pick_iso_file(hwnd) {
                         on_iso_chosen(hwnd, path);
+                    }
+                    LRESULT(0)
+                }
+                (ID_HASH_BTN, BN_CLICKED) => {
+                    // `#` checksum button (video D-07): verified →
+                    // open the Checksum dialog; ISO present and not
+                    // already hashing → start the checksum; no ISO →
+                    // the button is disabled, so this cannot fire.
+                    // This does NOT remove the auto-verify on ISO
+                    // select — it is the manual trigger, like Rufus.
+                    let (iso_path, iso_verified, verifying) = {
+                        let g = app_lock();
+                        (
+                            g.state.iso_path.clone(),
+                            g.state.iso_verified,
+                            g.state.status == Status::VerifyingIso,
+                        )
+                    };
+                    if iso_verified {
+                        show_checksums_for_current_iso(hwnd);
+                    } else if let Some(path) = iso_path {
+                        if !verifying {
+                            start_verify(hwnd, PathBuf::from(path));
+                        }
                     }
                     LRESULT(0)
                 }
@@ -3157,33 +4005,22 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     LRESULT(0)
                 }
                 (ID_INFO_BTN, BN_CLICKED) => {
-                    let (theme, sums) = {
-                        let g = app_lock();
-                        let sums = g.state.iso_checksums.as_ref().map(|c| ChecksumSet {
-                            md5: c.md5.clone(),
-                            sha1: c.sha1.clone(),
-                            sha256: c.sha256.clone(),
-                            sha512: c.sha512.clone(),
-                        });
-                        (g.theme, sums)
-                    };
-                    show_checksum(hwnd, theme, ui_lang(), sums.as_ref());
+                    show_checksums_for_current_iso(hwnd);
                     LRESULT(0)
                 }
                 (ID_SAVE_LOG_BTN, BN_CLICKED) => {
-                    if let Some(path) = pick_save_log_file(hwnd) {
-                        let lines = app_lock().log_lines.clone();
-                        match save_log(&path, &lines) {
-                            Ok(()) => log_line(&format!("Log saved to {}.", path.display())),
-                            Err(e) => {
-                                log_line(&format!("Could not save log: {e:?}"));
-                                warn_box(
-                                    hwnd,
-                                    "KalaBoot — Save Log",
-                                    &format!("Could not save log: {e:?}"),
-                                );
-                            }
-                        }
+                    // Log dialog (interaction V-14, merge fix): the
+                    // 💾 icon opens the Rufus `IDD_LOG` view instead
+                    // of saving straight to a file — the dialog's own
+                    // Save button does that file save, and its Clear
+                    // button empties the stored log lines too.
+                    let theme = app_lock().theme;
+                    let lang = ui_lang();
+                    let lines = app_lock().log_lines.clone();
+                    let result = show_log(hwnd, theme, lang, &lines.join("\n"));
+                    if result.cleared {
+                        app_lock().log_lines.clear();
+                        log_line("Log cleared.");
                     }
                     LRESULT(0)
                 }
@@ -3267,11 +4104,17 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     if let Some(b) = btn {
                         set_text(
                             b,
-                            if open {
-                                t(ui_lang(), "hide_adv_drive")
-                            } else {
-                                t(ui_lang(), "show_adv_drive")
-                            },
+                            &adv_toggle_label(
+                                t(
+                                    ui_lang(),
+                                    if open {
+                                        "hide_adv_drive"
+                                    } else {
+                                        "show_adv_drive"
+                                    },
+                                ),
+                                open,
+                            ),
                         );
                     }
                     if let Some(info) = info {
@@ -3295,11 +4138,17 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     if let Some(b) = btn {
                         set_text(
                             b,
-                            if open {
-                                t(ui_lang(), "hide_adv_format")
-                            } else {
-                                t(ui_lang(), "show_adv_format")
-                            },
+                            &adv_toggle_label(
+                                t(
+                                    ui_lang(),
+                                    if open {
+                                        "hide_adv_format"
+                                    } else {
+                                        "show_adv_format"
+                                    },
+                                ),
+                                open,
+                            ),
                         );
                     }
                     if let Some(cs) = controls {
@@ -3456,6 +4305,21 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             }
             LRESULT(0)
         }
+        WM_DPICHANGED => {
+            // The subclass (`handle_dpi_changed`, C1) already fixed
+            // the DPI scale and the window rect — this arm rebuilds
+            // the fonts at the new DPI and re-runs the full layout,
+            // then repaints. Without it a window dragged from a 234%
+            // monitor to a 100% one kept its old fonts and layout
+            // (audit P1-6).
+            let _ = handle_dpi_changed(hwnd, wparam, lparam);
+            rebuild_fonts(hwnd);
+            layout_dynamic();
+            unsafe {
+                let _ = InvalidateRect(hwnd, None, TRUE);
+            }
+            LRESULT(0)
+        }
         WM_TIMER => {
             if wparam.0 == TIMER_ID {
                 let mut g = app_lock();
@@ -3578,12 +4442,16 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                             .unwrap_or_default()
                     };
                     if !raw_label.is_empty() {
+                        // Full PVD label (video D-01): Rufus shows
+                        // the whole volume id ("CCCOMA_X64FRE_EN-US_DV9",
+                        // 22 chars), so the old 11-char truncate is
+                        // gone. Any FAT 11-char limit at write time
+                        // belongs to the write path (core), not the UI.
                         let mut lbl: String = raw_label
                             .chars()
                             .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
                             .collect();
                         lbl = lbl.to_uppercase();
-                        lbl.truncate(11);
                         if !lbl.is_empty() {
                             g.state.format.volume_label = lbl;
                         }
@@ -3764,11 +4632,21 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     log_line(&format!(
                         "Update available: KalaBoot {v} — see kalaboot.org."
                     ));
-                    warn_box(
-                        hwnd,
-                        "KalaBoot — Update available",
-                        &format!("A newer KalaBoot version is available: {v}."),
-                    );
+                    // New Version dialog (interaction V-07, merge fix):
+                    // the old one-line MessageBox is replaced by the
+                    // Rufus `IDD_NEW_VERSION` dialog. `true` means the
+                    // user pressed Download — the live download wiring
+                    // and the release-notes fetch are separate work
+                    // (the update check only brings a version number,
+                    // so the notes are empty for now); the call site
+                    // itself is wired here.
+                    let theme = app_lock().theme;
+                    let lang = ui_lang();
+                    if show_new_version(hwnd, theme, lang, v, "") {
+                        log_line(&format!(
+                            "Update download requested: KalaBoot {v} (see kalaboot.org)."
+                        ));
+                    }
                 }
                 crate::dialogs_ext::UpdateCheckOutcome::CheckFailed(ref e) => {
                     log_line(&format!("Update check failed: {e}"));
@@ -3818,25 +4696,33 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 g.state.percent = p.percent();
                 g.state.bytes_per_sec = p.bytes_per_sec;
                 g.state.eta_secs = p.eta_secs();
+                // FIDO download state (V-02): `update_ui()` must
+                // keep painting these stored values instead of the
+                // Ready status, or the 1 s timer tick erases the
+                // download progress back to READY.
+                g.downloading = true;
+                g.download_fraction = p.percent() / 100.0;
+                g.download_text = text.clone();
             }
             // Show the download in the main progress bar + status line
             // without changing Status (there is no Downloading variant
-            // yet — state.rs work): mirrors the WM_APP_VERIFY_PROGRESS
+            // in `state.rs`): mirrors the WM_APP_VERIFY_PROGRESS
             // handler, which also paints directly instead of calling
-            // update_ui (update_ui would repaint the bar from Status
-            // and erase the download progress).
-            let (dark, track, border, hd_progress, hd_status) = {
+            // update_ui.
+            let (dark, track, border, fill, hd_progress, hd_status) = {
                 let g = app_lock();
+                let paint = progress_paint(&g.theme, ProgressState::Fraction(p.percent() / 100.0));
                 (
                     g.theme.dark,
                     g.theme.track,
                     g.theme.border,
+                    paint.fill,
                     g.handles.as_ref().map(|h| h.progress),
                     g.handles.as_ref().map(|h| h.status_line),
                 )
             };
             if let (Some(hd_progress), Some(hd_status)) = (hd_progress, hd_status) {
-                set_progress_view(p.percent() / 100.0, text.clone(), dark, track, border);
+                set_progress_view(p.percent() / 100.0, text.clone(), dark, track, border, fill);
                 set_text(hd_progress, &text);
                 unsafe {
                     let _ = InvalidateRect(hd_progress, None, TRUE);
@@ -3864,6 +4750,14 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 DownloadOutcome::Cancelled => {
                     log_line("Download cancelled.");
                 }
+            }
+            // The download is over — `update_ui()` paints from the
+            // status again (V-02).
+            {
+                let mut g = app_lock();
+                g.downloading = false;
+                g.download_fraction = 0.0;
+                g.download_text.clear();
             }
             update_ui();
             LRESULT(0)
@@ -4005,30 +4899,42 @@ fn apply_theme() {
         let g = app_lock();
         (g.theme_mode, os_is_dark())
     };
-    let theme = Theme::resolve(mode, os_dark);
+    // High contrast wins over the mode + OS setting, like `App::new`.
+    let theme = if darkmode_ext::is_high_contrast() {
+        darkmode_ext::high_contrast_theme()
+    } else {
+        Theme::resolve(mode, os_dark)
+    };
     let mut g = app_lock();
     unsafe {
         let _ = DeleteObject(g.bg_brush);
         let _ = DeleteObject(g.field_brush);
+        let _ = DeleteObject(g.danger_brush);
         g.bg_brush = CreateSolidBrush(COLORREF(colorref(theme.bg)));
         g.field_brush = CreateSolidBrush(COLORREF(colorref(theme.field)));
+        g.danger_brush = CreateSolidBrush(COLORREF(colorref(theme.danger)));
     }
     g.theme = theme;
     let hwnd = g.hwnd;
     // Same live-percent view as update_ui: toggling the theme mid-hash
     // must not reset the bar to the static 0.0 for VerifyingIso.
-    let (bar_fraction, bar_text) = progress_bar_view(&g.state.status, g.state.percent);
+    let lang = Lang::from_code(&g.language);
+    let (_, bar_text) = progress_bar_view_lang(lang, &g.state.status, g.state.percent);
+    let paint = progress_paint(&theme, progress_state_for(&g.state.status, g.state.percent));
     set_progress_view(
-        bar_fraction,
+        paint.fraction,
         bar_text,
         theme.dark,
         theme.track,
-        theme.border,
+        paint.border,
+        paint.fill,
     );
     drop(g);
     // Dark title bar + per-control dark theme (Rufus `InitDarkMode` /
     // `SetDarkTitleBar`, via `crate::dwm`).
     crate::dwm::win::apply_dark_mode(hwnd, theme.dark);
+    // Re-register the exact resolved theme (see `register_theme`).
+    register_theme();
     unsafe {
         let _ = InvalidateRect(hwnd, None, TRUE);
     }
@@ -4278,8 +5184,8 @@ mod tests {
         assert!(FOOTER_Y == STATUS_Y + 14 + 2);
         // Collapsed (danger hidden) height, and both states fit a
         // 768 px screen's work area (~728 px).
-        assert!(DANGER_SLOT == DANGER_H + 6);
-        assert!(WIN_H - DANGER_SLOT == 666);
+        assert!(DANGER_SLOT == DANGER_H + 4);
+        assert!(WIN_H - DANGER_SLOT == 671);
         assert!(WIN_H <= 720);
         assert!(WIN_H <= 728);
         assert!(WIN_H - DANGER_SLOT <= 728);
@@ -4290,16 +5196,101 @@ mod tests {
         assert!(TITLE_Y + TITLE_H <= SUBTITLE_Y);
         assert!(SUBTITLE_Y + SUBTITLE_H < HEADER_SEP_Y);
         assert!(HEADER_SEP_Y == 44);
+        // Status-section chain: the Status header sits 6 px below
+        // the bad-blocks row, the verify line 2 px below it, the
+        // danger panel 2 px below the verify line, and the progress
+        // bar 4 px below the danger panel — then START, the icon
+        // row and the log follow the same pitch as before.
+        assert!(VERIFY_Y == SECTION_STATUS_Y + SECTION_H + 2);
+        assert!(DANGER_Y == VERIFY_Y + 18 + 2);
+        assert!(PROGRESS_Y == DANGER_Y + DANGER_H + 4);
+        assert!(START_Y == PROGRESS_Y + 17 + 4);
+        assert!(ICON_ROW_Y == START_Y + 19 + 2);
+        assert!(LOG_Y == ICON_ROW_Y + 24 + 2);
+        // Exact window height (719 px outer, 671 px collapsed).
+        assert!(WIN_H == 719);
     };
 
     /// The work-area shrink only ever takes from the log, never more
     /// than the log can give, and never on a tall enough screen.
     #[test]
     fn shrink_for_only_takes_from_the_log() {
-        assert_eq!(shrink_for(716, 728), 0);
-        assert_eq!(shrink_for(716, 714), 2);
-        assert_eq!(shrink_for(716, 712), 4);
-        assert_eq!(shrink_for(716, 700), LOG_H - LOG_MIN_H);
-        assert_eq!(shrink_for(666, 728), 0);
+        assert_eq!(shrink_for(719, 728), 0);
+        assert_eq!(shrink_for(719, 715), 4);
+        assert_eq!(shrink_for(719, 711), LOG_H - LOG_MIN_H);
+        assert_eq!(shrink_for(719, 700), LOG_H - LOG_MIN_H);
+        assert_eq!(shrink_for(671, 728), 0);
+    }
+
+    /// Chevron normalisation (video D-12): closed is always `⌄`,
+    /// open is always `⌃`, whatever the i18n string carried.
+    #[test]
+    fn adv_toggle_label_forces_chevron_by_state() {
+        assert_eq!(
+            adv_toggle_label("⌃  Show advanced drive properties", false),
+            "⌄  Show advanced drive properties"
+        );
+        assert_eq!(
+            adv_toggle_label("⌄  Hide advanced drive properties", true),
+            "⌃  Hide advanced drive properties"
+        );
+        // Already-correct strings are unchanged.
+        assert_eq!(
+            adv_toggle_label("⌄  Show advanced format options", false),
+            "⌄  Show advanced format options"
+        );
+        assert_eq!(
+            adv_toggle_label("⌃  Hide advanced format options", true),
+            "⌃  Hide advanced format options"
+        );
+        // Idempotent: normalising twice is the same as once.
+        let once = adv_toggle_label("⌃  Show advanced drive properties", false);
+        assert_eq!(adv_toggle_label(&once, false), once);
+        // No chevron at all: left alone.
+        assert_eq!(adv_toggle_label("Advanced", false), "Advanced");
+    }
+
+    /// Bad-passes items drop the repeated prefix (video D-13).
+    #[test]
+    fn short_pass_label_strips_prefix() {
+        assert_eq!(short_pass_label("Bad blocks: 1 pass"), "1 pass");
+        assert_eq!(short_pass_label("Bad blocks: 2 passes"), "2 passes");
+        assert_eq!(short_pass_label("খারাপ ব্লক: 4 পাস"), "4 পাস");
+        assert_eq!(short_pass_label("1 pass"), "1 pass");
+    }
+
+    /// Progress-state mapping (video D-05 / D-19): idle is empty,
+    /// finished is full green, failed is full red.
+    #[test]
+    fn progress_state_for_maps_status() {
+        assert_eq!(progress_state_for(&Status::Ready, 0.0), ProgressState::Idle);
+        assert_eq!(
+            progress_state_for(&Status::VerifyingIso, 42.5),
+            ProgressState::Fraction(0.425)
+        );
+        assert_eq!(
+            progress_state_for(&Status::Writing { percent: 86.0 }, 86.0),
+            ProgressState::Fraction(0.86)
+        );
+        assert_eq!(
+            progress_state_for(&Status::Verified, 100.0),
+            ProgressState::Complete
+        );
+        assert_eq!(
+            progress_state_for(&Status::Done, 100.0),
+            ProgressState::Complete
+        );
+        assert_eq!(
+            progress_state_for(&Status::VerifyFailed("x".into()), 0.0),
+            ProgressState::Error
+        );
+        assert_eq!(
+            progress_state_for(&Status::Error("x".into()), 0.0),
+            ProgressState::Error
+        );
+        assert_eq!(
+            progress_state_for(&Status::Cancelled, 0.0),
+            ProgressState::Error
+        );
     }
 }

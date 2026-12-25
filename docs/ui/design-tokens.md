@@ -24,20 +24,28 @@
 | `--kb-muted-white` | `#3F3F46` | সাদা bg-তে 10.44:1 | White মোড দ্বিতীয় লেখা |
 | `--kb-border-black` | `#6E6E73` | ফিল্ডে 3.36:1, bg-তে 3.90:1 | Black মোড ফিল্ড বর্ডার, separator, progress বর্ডার |
 | `--kb-border-white` | `#767676` | সাদা bg-তে 4.54:1 | White মোড ফিল্ড বর্ডার |
-| `--kb-divider-black` | `#333336` | — | Black মোড divider |
-| `--kb-divider-white` | `#D9D9DE` | — | White মোড divider |
-| `--kb-footer-black` | `#141414` | — | Black মোড ফুটার |
-| `--kb-footer-white` | `#F4F4F5` | — | White মোড ফুটার |
-| `--kb-dlg-black` | `#161617` | — | Black মোড ডায়ালগ ব্যাকগ্রাউন্ড |
-| `--kb-dlg-white` | `#FFFFFF` | — | White মোড ডায়ালগ ব্যাকগ্রাউন্ড |
+| `--kb-divider-black` | `#6E6E73` | bg-তে 3.90:1 | Black মোড divider — Figma-র `#333336` (1.57:1) §1.4.11 ফেল বলে retired, border রঙই divider |
+| `--kb-divider-white` | `#767676` | সাদা bg-তে 4.54:1 | White মোড divider — Figma-র `#D9D9DE` (1.41:1) ফেল বলে retired |
+| `--kb-footer-black` | `#0A0A0A` | — | Black মোড ফুটার — bg-ই; Figma-র `#141414` bg-র সঙ্গে 1.07:1, আলাদা করা যায় না বলে retired |
+| `--kb-footer-white` | `#FFFFFF` | — | White মোড ফুটার — bg-ই; Figma-র `#F4F4F5` (1.10:1) retired |
+| `--kb-dlg-black` | `#0A0A0A` | — | Black মোড ডায়ালগ ব্যাকগ্রাউন্ড — bg-ই; Figma-র `#161617` কোডে কখনো render হয়নি বলে retired |
+| `--kb-dlg-white` | `#FFFFFF` | — | White মোড ডায়ালগ ব্যাকগ্রাউন্ড — bg-ই |
+| `--kb-cancel-pressed-black` | `#6E6E73` | সাদা লেখা 5.07:1 | Black মোড চাপা CANCEL bg |
+| `--kb-cancel-pressed-white` | `#5A5A5A` | সাদা লেখা 6.90:1 | White মোড চাপা CANCEL bg — পুরনো `#767676` + `#111111` লেখা 4.16:1 (AA ফেল, V-02) বলে বদলানো |
+| `--kb-on-cancel-pressed` | `#FFFFFF` | — | চাপা CANCEL-এর লেখা, দুই মোডেই সাদা |
+| `--kb-disabled-text-black` | `#808080` | bg-তে 5.01:1, field-এ 4.31:1 | Black মোড disabled লেখা (3:1 floor-এর ওপরে) |
+| `--kb-disabled-text-white` | `#767676` | সাদা bg-তে 4.54:1 | White মোড disabled লেখা |
 | `--kb-logo-black` | `#FFFFFF` | — | Black মোড কাকের রঙ |
 | `--kb-logo-white` | `#111111` | — | White মোড কাকের রঙ |
 | `--kb-track-black` | `#000000` | সবুজ ভরা অংশের সঙ্গে 3.29:1 | Black মোড progress track (ফিল্ড `#1C1C1E` নয় — fill/track 3:1 গেটের জন্য) |
 | `--kb-track-white` | `#FFFFFF` | সবুজ ভরা অংশের সঙ্গে 6.39:1 | White মোড progress track (1 px বর্ডারে দৃশ্যমান) |
-| `--kb-on-disabled` | `#FFFFFF` | disabled bg-তে 5.74:1 | Disabled বোতামের লেখা |
+| `--kb-on-disabled` | `#FFFFFF` | disabled bg-তে 5.10:1 | Disabled বোতামের লেখা — ডকে আগে ভুল 5.74:1 লেখা ছিল (5.74:1 আসলে সাদা on `#C81E1E`-এর সংখ্যা; audit V-10) |
 | `--kb-text-black` | `#FFFFFF` | — | Black মোড লেখা |
 | `--kb-text-white` | `#111111` | — | White মোড লেখা |
-| `--kb-focus` | `#005FCC` / `#4DA3FF` | — | Focus indicator |
+| `--kb-focus` | `#005FCC` / `#4DA3FF` | — | Focus indicator — এখন আসল paint code-এ wire করা (`theme::focus_ring_color` + `winutil::draw_focus_ring`): টোকেন bg/field-এ ≥3:1, কিন্তু সবুজ START-এর ওপর 2.43:1/1.07:1 ফেল বলে সেখানে সাদা ring (6.39:1) fallback |
+| `--kb-green-on-black` | `#0B6E2F` on `#0A0A0A` | 3.10:1 | শুধু non-text (bar/border) — লেখায় নয় |
+| `--kb-progress-idle` | fill 0% | — | READY/idle বার খালি (Figma `--pct:0%`, Rufus idle) — পুরো সবুজ ভরা নয়; `theme::progress_paint(Idle)` |
+| `--kb-progress-error` | `#C81E1E` fill, 100% | track-এ 3.66:1 (black) / 5.74:1 (white) | Error/blocked বার লাল ভরা + লাল border (Figma `.progress.blocked`); `theme::progress_paint(Error)` |
 | `--kb-green-on-black` | `#0B6E2F` on `#0A0A0A` | 3.10:1 | শুধু non-text (bar/border) — লেখায় নয় |
 | `--kb-verify-ok-dark` | `#7ED491` | কালো bg-তে 11.04:1 | Black মোড verify "OK" লেখা (`#0B6E2F` লেখায় 3.10:1 — ফেল) |
 | `--kb-verify-err-dark` | `#FF8A80` | কালো bg-তে 8.67:1 | Black মোড verify "failed" লেখা (`#C81E1E` লেখায় 3.45:1 — ফেল) |
@@ -55,6 +63,30 @@
 | `--kb-success` | `#0B6E2F` | সাদা লেখা 6.39:1 (AA) | Success / READY / SHA-256 verified |
 | `--kb-info` | `#005FCC` | সাদা লেখা 5.98:1 (AA) | Info |
 | `--kb-disabled` | `#6E6E6E` | — | Disabled উপাদান (লেখায় নয়) |
+
+## High-contrast টোকেন (KB-UI-20, audit V-11)
+
+Windows High Contrast চালু থাকলে dark mode বন্ধ হয় (`dark_mode_from_setting`),
+কিন্তু app তখনো নিজের custom রঙ আঁকে — system প্যালেটকে অগ্রাহ্য করে। এই
+টেবিলের প্রতিটা টোকেনের high-contrast মান system রঙ (`GetSysColor`) থেকে
+আসে — `darkmode_ext::high_contrast_theme()` সেই `Theme` বানায়। C2
+`apply_theme()`-এ `is_high_contrast()` সত্যি হলে এই theme-ই ব্যবহার করবে
+(`Theme::black()`/`white()`-এর বদলে)।
+
+| Token | High contrast (system) |
+|---|---|
+| `--kb-bg-*` / `--kb-field-*` / `--kb-dlg-*` / `--kb-footer-*` | `COLOR_WINDOW` |
+| `--kb-text-*` / `--kb-label-*` / `--kb-muted-*` / `--kb-logo-*` | `COLOR_WINDOWTEXT` |
+| `--kb-border-*` / `--kb-divider-*` | `COLOR_WINDOWTEXT` |
+| `--kb-focus` | `COLOR_HIGHLIGHT` |
+| `--kb-track-*` / `--kb-field2-*` (CANCEL bg) | `COLOR_BTNFACE` |
+| চাপা CANCEL bg / danger / warning | `COLOR_HIGHLIGHT` (লেখা `COLOR_HIGHLIGHTTEXT`) |
+| Disabled লেখা | `COLOR_GRAYTEXT` |
+| Verify OK / failed লেখা | `COLOR_WINDOWTEXT` (অর্থ লেখায়, রঙে নয়) |
+
+নোট: high-contrast-এ semantic রঙ (লাল/সবুজ) system highlight-এ মেশে —
+অর্থ তখন শুধু লেখা/গ্লিফে থাকে (যা KalaBoot-এ সব জায়গায় আছেই)। আসল
+Windows High Contrast-এ rendered যাচাই এখনো বাকি।
 
 ## Tonal scale — OKLCH (KB-UI-08)
 
@@ -82,6 +114,12 @@ Neutral tonal steps (`--kb-neutral-50` … `--kb-neutral-900`): OKLCH achromatic
 > (`#095A27`)-এর মন্তব্যে `--kb-green-700` লেখা আছে, কিন্তু এই টেবিলে
 > `#095A27` হলো green-700-এর কাছাকাছি ধাপ আর `#0B6E2F` হলো green-600 —
 > ধাপের নামকরণ টোকেনের সঙ্গে পুরোপুরি মেলে না; মানগুলো ঠিক আছে।
+>
+> নোট (OKLCH মান যাচাই হয়নি, audit V-10): এই টেবিলের OKLCH triple-গুলো
+> approximate — Figma-র মানের সঙ্গে মেলে না (green-700 Figma-তে
+> `oklch(47.16% 0.1285 149.03)`, এখানে `oklch(0.38 0.10 145)`; green-600
+> Figma-তে `oklch(52% 0.135 149)`, এখানে `oklch(0.45 0.12 145)`)।
+> Hex মানগুলোই সত্যের উৎস; OKLCH কলাম শুধু দিকনির্দেশনা।
 
 ## Progress লেখা (দুই ভাগে আঁকা)
 

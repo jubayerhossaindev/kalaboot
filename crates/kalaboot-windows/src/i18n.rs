@@ -75,10 +75,14 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::Bn, "partition_scheme") => "পার্টিশন স্কিম",
         (Lang::En, "target_system") => "Target system",
         (Lang::Bn, "target_system") => "টার্গেট সিস্টেম",
-        (Lang::En, "show_adv_drive") => "⌃  Show advanced drive properties",
-        (Lang::Bn, "show_adv_drive") => "⌃  উন্নত ড্রাইভ বৈশিষ্ট্য দেখান",
-        (Lang::En, "hide_adv_drive") => "⌄  Hide advanced drive properties",
-        (Lang::Bn, "hide_adv_drive") => "⌄  উন্নত ড্রাইভ বৈশিষ্ট্য লুকান",
+        // Advanced-toggle chevron (C2 §2.7 / §9): closed is ⌄, open is
+        // ⌃ — the drive toggle had them backwards in the source table
+        // (the format toggle was already right); `app.rs`
+        // `adv_toggle_label` still normalises at the paint site.
+        (Lang::En, "show_adv_drive") => "⌄  Show advanced drive properties",
+        (Lang::Bn, "show_adv_drive") => "⌄  উন্নত ড্রাইভ বৈশিষ্ট্য দেখান",
+        (Lang::En, "hide_adv_drive") => "⌃  Hide advanced drive properties",
+        (Lang::Bn, "hide_adv_drive") => "⌃  উন্নত ড্রাইভ বৈশিষ্ট্য লুকান",
         (Lang::En, "show_adv_format") => "⌄  Show advanced format options",
         (Lang::Bn, "show_adv_format") => "⌄  উন্নত ফরম্যাট অপশন দেখান",
         (Lang::En, "volume_label") => "Volume label",
@@ -94,7 +98,11 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "extended_label") => "Create extended label and icon files",
         (Lang::Bn, "extended_label") => "এক্সটেন্ডেড লেবেল ও আইকন ফাইল তৈরি করুন",
         (Lang::En, "bad_blocks") => "Check device for bad blocks",
-        (Lang::Bn, "bad_blocks") => "ডিভাইসে খারাপ ব্লক পরীক্ষা করুন",
+        // "ডিভাইসে খারাপ ব্লক পরীক্ষা করুন" is 19 clusters (~182 px)
+        // + checkbox box/gap ~17 px and clips in the 196 px checkbox
+        // (layout P1-1); dropping the implied "ডিভাইসে" leaves 14
+        // clusters (~134 px + 17 px ≈ 151 px), which fits.
+        (Lang::Bn, "bad_blocks") => "খারাপ ব্লক পরীক্ষা করুন",
         (Lang::En, "bad_passes_1") => "Bad blocks: 1 pass",
         (Lang::Bn, "bad_passes_1") => "খারাপ ব্লক: 1 পাস",
         (Lang::En, "bad_passes_2") => "Bad blocks: 2 passes",
@@ -103,16 +111,62 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::Bn, "bad_passes_4") => "খারাপ ব্লক: 4 পাস",
         (Lang::En, "verify_select") => "SHA-256: select an ISO to verify",
         (Lang::Bn, "verify_select") => "SHA-256: যাচাই করতে একটি ISO নির্বাচন করুন",
+        // -- Verify line / progress bar (Rufus wording, video D-03) --
+        // Rufus shows "Computing image checksums: X%" in the bar while
+        // the hash runs — KalaBoot's old "Verifying SHA-256…" is kept
+        // nowhere; `%s` is the percent with one decimal ("42.5%").
+        (Lang::En, "verify_computing") => "Computing image checksums: %s",
+        (Lang::Bn, "verify_computing") => "ইমেজ চেকসাম হিসাব করা হচ্ছে: %s",
+        // Before the first progress report: no percent yet.
+        (Lang::En, "verify_computing_start") => "Computing image checksums…",
+        (Lang::Bn, "verify_computing_start") => "ইমেজ চেকসাম হিসাব করা হচ্ছে…",
+        // Verify line once the hash is done. `%s` is the error (failed)
+        // or the full 64-char SHA-256 (passed) — the line is 378 px, so
+        // the full hash clips there (interaction V-11); C2 decides
+        // whether the line keeps the hash or shows the short form.
+        (Lang::En, "verify_pass") => "SHA-256: PASS ✓  %s",
+        (Lang::Bn, "verify_pass") => "SHA-256: সফল ✓  %s",
+        (Lang::En, "verify_failed") => "SHA-256: FAILED — %s",
+        (Lang::Bn, "verify_failed") => "SHA-256: ব্যর্থ — %s",
+        (Lang::En, "verify_not_yet") => "SHA-256: not verified yet",
+        (Lang::Bn, "verify_not_yet") => "SHA-256: এখনও যাচাই হয়নি",
+        // Status bar left pane (Rufus, video f_010/f_024; interaction
+        // V-15): `%s` is the ISO file name, not the full path.
+        (Lang::En, "status_using_image") => "Using image: %s",
+        (Lang::Bn, "status_using_image") => "ব্যবহৃত ইমেজ: %s",
+        // "Status" section header above the progress bar (Rufus has
+        // one, video D-06; KalaBoot did not).
+        (Lang::En, "section_status") => "Status",
+        (Lang::Bn, "section_status") => "স্ট্যাটাস",
         (Lang::En, "start") => "START",
         (Lang::Bn, "start") => "শুরু",
         (Lang::En, "cancel") => "CANCEL",
         (Lang::Bn, "cancel") => "বাতিল",
+        // Main-window bottom button when idle (Rufus: CLOSE; while an
+        // operation runs the same button reads CANCEL, interaction
+        // V-06). Uppercase like START/CANCEL; the dialog "close" key
+        // ("Close") is a different button and stays as-is.
+        (Lang::En, "close_button") => "CLOSE",
+        (Lang::Bn, "close_button") => "বন্ধ করুন",
+        // Danger panel is 378 px wide, 44 px high, bold 12 px: two
+        // lines fit (~15 px EN / ~18 px BN each), three do not
+        // (layout P1-3). The old second line was ~577 px EN / ~547 px
+        // BN and wrapped to a second line, so the panel showed three
+        // lines and the last one clipped. Both lines are now one line
+        // each: EN ~325 px bold, BN ~197 px.
         (Lang::En, "danger_blocked") => {
-            "BLOCKED — SYSTEM DISK\r\nThis disk holds the operating system. KalaBoot will never write to it. Choose another device."
+            "BLOCKED — SYSTEM DISK\r\nKalaBoot never writes here. Choose another device."
         }
         (Lang::Bn, "danger_blocked") => {
-            "ব্লক করা হয়েছে — সিস্টেম ডিস্ক\r\nএই ডিস্কে অপারেটিং সিস্টেম আছে। KalaBoot এতে কখনও লিখবে না। অন্য ডিভাইস বেছে নিন।"
+            "ব্লক করা হয়েছে — সিস্টেম ডিস্ক\r\nলেখা বন্ধ। অন্য ডিভাইস বেছে নিন।"
         }
+        // Footer line (was hard-coded in app.rs, 70 chars ≈ 434 px,
+        // clipped in the 378 px footer — layout P1-2). ", APCA
+        // supplementary" is dropped from the footer itself (the claim
+        // stays in the docs); the line is Latin-only, so EN and BN
+        // are the same string. `%s` is the version ("1.0.0").
+        (Lang::En, "footer_text") => "KalaBoot v%s  •  WCAG 2.2 AA  •  Gate: WCAG 2.2",
+        (Lang::Bn, "footer_text") => "KalaBoot v%s  •  WCAG 2.2 AA  •  Gate: WCAG 2.2",
         // -- Shared dialog buttons --------------------------------------
         (Lang::En, "ok") => "OK",
         (Lang::Bn, "ok") => "ঠিক আছে",
@@ -131,6 +185,11 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::Bn, "warning_undone") => {
             "এটি ফেরানো যাবে না। উপরে ডিস্কের নাম, আকার ও সিরিয়াল যাচাই করুন।"
         }
+        // "Do not show this message again" checkbox (Rufus
+        // IDD_NOTIFICATION; interaction V-09). Off by default; the
+        // suppression itself is C3's dialog work.
+        (Lang::En, "warning_dont_show_again") => "Do not show this message again",
+        (Lang::Bn, "warning_dont_show_again") => "এই বার্তাটি আর দেখাবেন না",
         // -- Windows User Experience dialog ------------------------------
         (Lang::En, "wue_title") => "Windows User Experience",
         (Lang::Bn, "wue_title") => "Windows ব্যবহারকারী অভিজ্ঞতা",
@@ -164,8 +223,22 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "copy_sha256") => "Copy SHA-256",
         // "SHA-256 কপি করুন" is ~100 px at 12 px and clips in the
         // 88 px Copy button next to the SHA-256 row; "SHA-256 কপি"
-        // (~70 px) fits.
+        // (~69 px) fits.
         (Lang::Bn, "copy_sha256") => "SHA-256 কপি",
+        // Feedback after Copy SHA-256 (interaction V-16: the button
+        // was silent). C3 shows this where the dialog can display it.
+        (Lang::En, "checksum_copied") => "SHA-256 copied to clipboard",
+        (Lang::Bn, "checksum_copied") => "SHA-256 ক্লিপবোর্ডে কপি হয়েছে",
+        // Copy feedback in the Checksum dialog (interaction V-16):
+        // the button itself flips to "✓ Copied" and the note line
+        // below confirms in full. Moved here from `dialogs.rs`
+        // `local_text` (merge fix) — the wording is C3's, kept
+        // verbatim, including the "the" / trailing period that
+        // `checksum_copied` (C4) does not have.
+        (Lang::En, "copy_copied") => "✓ Copied",
+        (Lang::Bn, "copy_copied") => "✓ কপি হয়েছে",
+        (Lang::En, "copy_copied_note") => "SHA-256 copied to the clipboard.",
+        (Lang::Bn, "copy_copied_note") => "SHA-256 ক্লিপবোর্ডে কপি হয়েছে।",
         (Lang::En, "checksum_note") => {
             "All four checksums are computed in one streaming pass when the ISO is verified."
         }
@@ -292,7 +365,12 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         // 88 px Check Now button; "যাচাই করুন" (~57 px) fits.
         (Lang::Bn, "update_check_now") => "যাচাই করুন",
         (Lang::En, "update_include_betas") => "Include beta versions",
-        (Lang::Bn, "update_include_betas") => "বিটা সংস্করণ অন্তর্ভুক্ত করুন",
+        // "বিটা সংস্করণ অন্তর্ভুক্ত করুন" is ~137 px by the cluster
+        // estimator (and ~259 px by the old codepoint count) — it clips
+        // in the 140 px label, so "সংস্করণ" is dropped; the dialog is
+        // the update dialog, so "বিটা অন্তর্ভুক্ত করুন" (~99 px) keeps
+        // the meaning. EN fits (C3 check) and keeps Rufus wording.
+        (Lang::Bn, "update_include_betas") => "বিটা অন্তর্ভুক্ত করুন",
         (Lang::En, "update_never") => "Never",
         (Lang::Bn, "update_never") => "কখনও নয়",
         (Lang::En, "update_daily") => "Daily",
@@ -325,10 +403,58 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         }
         (Lang::En, "fido_downloading") => "Downloading FIDO script...",
         (Lang::Bn, "fido_downloading") => "FIDO স্ক্রিপ্ট ডাউনলোড করা হচ্ছে...",
+        // -- New Version dialog (Rufus IDD_NEW_VERSION; interaction
+        // V-07 — KalaBoot only had a one-line MessageBox) ------------
+        // Release notes go in a scrollable box, the Download button
+        // starts the in-app download with its progress shown in the
+        // dialog; Close is the shared "close" key. `%s` is the new
+        // version ("v1.1.0"). The "already latest" line already exists
+        // as "log_no_update" — it is reused, not duplicated here.
+        (Lang::En, "newver_title") => "New version available",
+        (Lang::Bn, "newver_title") => "নতুন সংস্করণ পাওয়া গেছে",
+        (Lang::En, "newver_available") => "A newer version of KalaBoot is available: %s",
+        (Lang::Bn, "newver_available") => "KalaBoot-এর নতুন সংস্করণ পাওয়া গেছে: %s",
+        (Lang::En, "newver_notes") => "Release notes",
+        (Lang::Bn, "newver_notes") => "রিলিজ নোট",
+        (Lang::En, "newver_download") => "Download",
+        (Lang::Bn, "newver_download") => "ডাউনলোড",
+        (Lang::En, "newver_downloading") => "Downloading update…",
+        (Lang::Bn, "newver_downloading") => "আপডেট ডাউনলোড করা হচ্ছে…",
+        // New Version / Log dialog strings (interaction V-07 / V-14):
+        // moved here from `dialogs.rs` `local_text` (merge fix) with
+        // C3's wording kept verbatim. "Release notes" and "Download"
+        // already exist as `newver_notes` / `newver_download` above
+        // and are reused, not duplicated; the warning checkbox
+        // already exists as `warning_dont_show_again`.
+        (Lang::En, "new_version_title") => "New version — KalaBoot",
+        (Lang::Bn, "new_version_title") => "নতুন সংস্করণ — KalaBoot",
+        (Lang::En, "your_version") => "Your version:",
+        (Lang::Bn, "your_version") => "আপনার সংস্করণ:",
+        (Lang::En, "latest_version") => "Latest version:",
+        (Lang::Bn, "latest_version") => "সর্বশেষ সংস্করণ:",
+        (Lang::En, "new_version_available") => "A newer version of KalaBoot is available.",
+        (Lang::Bn, "new_version_available") => "KalaBoot-এর নতুন সংস্করণ পাওয়া গেছে।",
+        (Lang::En, "release_notes_missing") => {
+            "Release notes are not available yet — see kalaboot.org."
+        }
+        (Lang::Bn, "release_notes_missing") => {
+            "রিলিজ নোট এখনো পাওয়া যায়নি — kalaboot.org দেখুন।"
+        }
+        (Lang::En, "log_title") => "Log — KalaBoot",
+        (Lang::Bn, "log_title") => "লগ — KalaBoot",
+        (Lang::En, "clear") => "Clear",
+        (Lang::Bn, "clear") => "মুছুন",
+        (Lang::En, "save") => "Save",
+        (Lang::Bn, "save") => "সংরক্ষণ",
         (Lang::En, "selection_title") => "Choose an option",
         (Lang::Bn, "selection_title") => "একটি অপশন বেছে নিন",
         (Lang::En, "list_title") => "Select",
         (Lang::Bn, "list_title") => "নির্বাচন করুন",
+        // -- "Test speed" button (layout P2-5) -------------------------
+        // Was hard-coded English in core `GuiSpeedTestSpec::BUTTON_LABEL`;
+        // the button is 92 px wide — EN ~62 px, BN ~64 px, both fit.
+        (Lang::En, "speed_test") => "Test speed",
+        (Lang::Bn, "speed_test") => "গতি পরীক্ষা",
         // -- Accessible names (icon-row buttons, START / CANCEL) --------
         (Lang::En, "acc_save_log") => "Save log",
         (Lang::Bn, "acc_save_log") => "লগ সংরক্ষণ করুন",
@@ -346,6 +472,33 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::Bn, "acc_start") => "শুরু",
         (Lang::En, "acc_cancel") => "Cancel",
         (Lang::Bn, "acc_cancel") => "বাতিল",
+        // -- Tooltips (interaction V-10) -------------------------------
+        // Only the five icon buttons had tooltips; these cover the
+        // rest. Tooltips size to their text, so no width budget
+        // applies here — except the text must stay short enough to
+        // read at a glance. C3 wires them in `init_accessibility`
+        // and the dialogs.
+        (Lang::En, "acc_speed_test") => "Test drive speed",
+        (Lang::Bn, "acc_speed_test") => "ড্রাইভের গতি পরীক্ষা করুন",
+        // Both advanced toggles (drive + format) show the same
+        // tooltip, as in Rufus ("Toggle advanced options", video f_015).
+        (Lang::En, "acc_adv_toggle") => "Toggle advanced options",
+        (Lang::Bn, "acc_adv_toggle") => "উন্নত অপশনগুলি দেখান বা লুকান",
+        (Lang::En, "acc_partition_scheme") => "Partition scheme",
+        (Lang::Bn, "acc_partition_scheme") => "পার্টিশন স্কিম",
+        (Lang::En, "acc_target_system") => "Target system",
+        (Lang::Bn, "acc_target_system") => "টার্গেট সিস্টেম",
+        (Lang::En, "acc_file_system") => "File system",
+        (Lang::Bn, "acc_file_system") => "ফাইল সিস্টেম",
+        (Lang::En, "acc_cluster_size") => "Cluster size",
+        (Lang::Bn, "acc_cluster_size") => "ক্লাস্টার সাইজ",
+        // Rufus SELECT tooltip (video f_009).
+        (Lang::En, "acc_select") => "Click to select or download an image...",
+        (Lang::Bn, "acc_select") => "ইমেজ নির্বাচন বা ডাউনলোড করতে ক্লিক করুন...",
+        // "#" checksum button (video D-07; the button itself is C2's
+        // work — this is only its tooltip).
+        (Lang::En, "acc_checksum") => "Compute image checksums",
+        (Lang::Bn, "acc_checksum") => "ইমেজ চেকসাম হিসাব করুন",
         // -- Status line (state.rs) ---------------------------------------
         (Lang::En, "status_devices_found") => "%s device(s) found",
         (Lang::Bn, "status_devices_found") => "%sটি ডিভাইস পাওয়া গেছে",
@@ -423,7 +576,11 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "edition_label") => "Edition",
         (Lang::Bn, "edition_label") => "সংস্করণ",
         (Lang::En, "update_frequency") => "Check for updates:",
-        (Lang::Bn, "update_frequency") => "আপডেট পরীক্ষা করুন:",
+        // "আপডেট পরীক্ষা করুন:" clips in the 140 px label (C3: ~173 px
+        // by the codepoint count); the update dialog's own context
+        // carries the "check" meaning, so "আপডেট:" (~45 px) fits with
+        // room to spare. EN fits (C3 check) and keeps Rufus wording.
+        (Lang::Bn, "update_frequency") => "আপডেট:",
         (_, key) => {
             debug_assert!(false, "missing i18n key: {key}");
             // Fallback: return the key so the gap is visible at runtime.
@@ -525,15 +682,25 @@ pub const ALL_KEYS: &[&str] = &[
     "bad_passes_2",
     "bad_passes_4",
     "verify_select",
+    "verify_computing",
+    "verify_computing_start",
+    "verify_pass",
+    "verify_failed",
+    "verify_not_yet",
+    "status_using_image",
+    "section_status",
     "start",
     "cancel",
+    "close_button",
     "danger_blocked",
+    "footer_text",
     "ok",
     "close",
     "warning_title",
     "warning_header",
     "warning_destroy",
     "warning_undone",
+    "warning_dont_show_again",
     "wue_title",
     "wue_intro",
     "wue_bypass",
@@ -545,6 +712,9 @@ pub const ALL_KEYS: &[&str] = &[
     "wue_cpu_note",
     "checksum_title",
     "copy_sha256",
+    "checksum_copied",
+    "copy_copied",
+    "copy_copied_note",
     "checksum_note",
     "settings_title",
     "settings_theme",
@@ -608,8 +778,22 @@ pub const ALL_KEYS: &[&str] = &[
     "fido_title",
     "fido_unavailable",
     "fido_downloading",
+    "newver_title",
+    "newver_available",
+    "newver_notes",
+    "newver_download",
+    "newver_downloading",
+    "new_version_title",
+    "your_version",
+    "latest_version",
+    "new_version_available",
+    "release_notes_missing",
+    "log_title",
+    "clear",
+    "save",
     "selection_title",
     "list_title",
+    "speed_test",
     "acc_save_log",
     "acc_show_checksums",
     "acc_settings",
@@ -618,6 +802,14 @@ pub const ALL_KEYS: &[&str] = &[
     "acc_theme",
     "acc_start",
     "acc_cancel",
+    "acc_speed_test",
+    "acc_adv_toggle",
+    "acc_partition_scheme",
+    "acc_target_system",
+    "acc_file_system",
+    "acc_cluster_size",
+    "acc_select",
+    "acc_checksum",
     "status_devices_found",
     "status_remaining",
     "status_calculating",
@@ -693,6 +885,144 @@ mod tests {
             t2(Lang::En, "log_device_found", "A", "B"),
             "Device found: A"
         );
+    }
+
+    #[test]
+    fn new_keys_substitute_placeholders() {
+        assert_eq!(
+            t1(Lang::En, "verify_computing", "42.5%"),
+            "Computing image checksums: 42.5%"
+        );
+        assert_eq!(
+            t1(Lang::Bn, "verify_computing", "42.5%"),
+            "ইমেজ চেকসাম হিসাব করা হচ্ছে: 42.5%"
+        );
+        assert_eq!(
+            t1(
+                Lang::En,
+                "status_using_image",
+                "Win11_25H2_English_x64_v2.iso"
+            ),
+            "Using image: Win11_25H2_English_x64_v2.iso"
+        );
+        assert_eq!(
+            t1(
+                Lang::Bn,
+                "status_using_image",
+                "Win11_25H2_English_x64_v2.iso"
+            ),
+            "ব্যবহৃত ইমেজ: Win11_25H2_English_x64_v2.iso"
+        );
+        assert_eq!(
+            t1(Lang::En, "footer_text", "1.0.0"),
+            "KalaBoot v1.0.0  •  WCAG 2.2 AA  •  Gate: WCAG 2.2"
+        );
+        assert_eq!(
+            t1(Lang::En, "newver_available", "v1.1.0"),
+            "A newer version of KalaBoot is available: v1.1.0"
+        );
+        assert_eq!(t1(Lang::En, "verify_pass", "ab12"), "SHA-256: PASS ✓  ab12");
+        assert_eq!(
+            t1(Lang::Bn, "verify_failed", "disk full"),
+            "SHA-256: ব্যর্থ — disk full"
+        );
+        // CLOSE/CANCEL pair: idle reads CLOSE, a running operation
+        // reads CANCEL (state.rs `close_cancel_key` picks the key).
+        assert_eq!(t(Lang::En, "close_button"), "CLOSE");
+        assert_eq!(t(Lang::Bn, "close_button"), "বন্ধ করুন");
+        assert_ne!(t(Lang::En, "close_button"), t(Lang::En, "close"));
+    }
+
+    /// Approximate text width in px at 12 px font (Segoe UI for Latin,
+    /// Nirmala UI for Bengali): Latin/digit/space/punct ≈ 6.2 px, one
+    /// Bengali grapheme cluster ≈ 9.6 px. Combining marks add no
+    /// advance, and a consonant after a virama (U+09CD) belongs to the
+    /// same conjunct cluster. Approximate (±20%) — the real check is
+    /// `GetTextExtentPoint32W` on Windows; these bounds only stop a
+    /// future edit re-lengthening a label that was shortened to fit
+    /// (layout P1-1/P1-2/P1-3, P2-5).
+    fn approx_width_px(s: &str) -> f64 {
+        fn is_bengali_combining(ch: char) -> bool {
+            matches!(
+                ch,
+                '\u{0981}' | '\u{09bc}' | '\u{09be}'
+                    ..='\u{09c4}'
+                        | '\u{09c7}'
+                        | '\u{09c8}'
+                        | '\u{09cb}'
+                        | '\u{09cc}'
+                        | '\u{09cd}'
+                        | '\u{09d7}'
+                        | '\u{09e2}'
+                        | '\u{09e3}'
+            )
+        }
+        let mut w = 0.0;
+        let mut prev: Option<char> = None;
+        for ch in s.chars() {
+            if is_bengali_combining(ch) {
+                // Zero advance: attaches to the previous cluster.
+            } else if prev == Some('\u{09cd}') {
+                // Consonant after a virama: same conjunct cluster.
+            } else if ('\u{0980}'..='\u{09ff}').contains(&ch) {
+                w += 9.6;
+            } else if ch == '•' || ch == '—' || ch == '–' {
+                w += 9.0;
+            } else {
+                w += 6.2;
+            }
+            prev = Some(ch);
+        }
+        w
+    }
+
+    #[test]
+    fn shortened_labels_fit_their_controls() {
+        // Bad-blocks checkbox, 196 px (box ~13 px + gap ~4 px).
+        assert!(approx_width_px(t(Lang::Bn, "bad_blocks")) + 17.0 < 196.0);
+        assert!(approx_width_px(t(Lang::En, "bad_blocks")) + 17.0 < 196.0);
+        // Danger panel, 378 px wide, 44 px high: two lines fit, three
+        // do not — each line must fit on one line (bold 12 px, so the
+        // estimator's regular-Latin figure has headroom in the bound).
+        for line in t(Lang::En, "danger_blocked").split("\r\n") {
+            assert!(approx_width_px(line) < 378.0, "{line}");
+        }
+        for line in t(Lang::Bn, "danger_blocked").split("\r\n") {
+            assert!(approx_width_px(line) < 378.0, "{line}");
+        }
+        // Footer static, 378 px.
+        assert!(approx_width_px(&t1(Lang::En, "footer_text", "1.0.0")) < 378.0);
+        assert!(approx_width_px(&t1(Lang::Bn, "footer_text", "1.0.0")) < 378.0);
+        // Copy SHA-256 button, 88 px.
+        assert!(approx_width_px(t(Lang::En, "copy_sha256")) < 88.0);
+        assert!(approx_width_px(t(Lang::Bn, "copy_sha256")) < 88.0);
+        // "Test speed" button, 92 px.
+        assert!(approx_width_px(t(Lang::En, "speed_test")) < 92.0);
+        assert!(approx_width_px(t(Lang::Bn, "speed_test")) < 92.0);
+        // Verify line / progress bar, 378 px.
+        assert!(approx_width_px(&t1(Lang::En, "verify_computing", "99.9%")) < 378.0);
+        assert!(approx_width_px(&t1(Lang::Bn, "verify_computing", "99.9%")) < 378.0);
+        // Status bar line with a long ISO file name, 378 px.
+        assert!(
+            approx_width_px(&t1(
+                Lang::Bn,
+                "status_using_image",
+                "Win11_25H2_English_x64_v2.iso"
+            )) < 378.0
+        );
+        // Warning dialog checkbox row (dialog is 520 px wide).
+        assert!(approx_width_px(t(Lang::En, "warning_dont_show_again")) < 480.0);
+        assert!(approx_width_px(t(Lang::Bn, "warning_dont_show_again")) < 480.0);
+        // Update Policy labels, 140 px (bold 12 px, so the estimator's
+        // regular figure has headroom in the bound): the Bengali
+        // strings were shortened to fit (merge fix).
+        assert!(approx_width_px(t(Lang::En, "update_frequency")) < 140.0);
+        assert!(approx_width_px(t(Lang::Bn, "update_frequency")) < 140.0);
+        assert!(approx_width_px(t(Lang::En, "update_include_betas")) < 140.0);
+        assert!(approx_width_px(t(Lang::Bn, "update_include_betas")) < 140.0);
+        // Copy feedback button, 88 px (Checksum dialog).
+        assert!(approx_width_px(t(Lang::En, "copy_copied")) < 88.0);
+        assert!(approx_width_px(t(Lang::Bn, "copy_copied")) < 88.0);
     }
 
     #[test]

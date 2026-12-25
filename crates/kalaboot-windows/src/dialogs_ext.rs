@@ -107,6 +107,26 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
+// Dialog units — Rufus `.rc` dialog rects (`docs/rufus-original-sizes.md`).
+// ---------------------------------------------------------------------------
+
+/// Rufus dialog-unit → 96-DPI pixel, horizontal: every Rufus dialog
+/// uses Segoe UI Symbol 9 pt, whose base unit is X=7, Y=15 at
+/// 96 DPI, so `px = DLU_x × 7/4`. Rounded to nearest (the doc's px
+/// values are rounded, e.g. 10 DLU → 18 px, 366 DLU → 641 px).
+/// Used by the new dialogs in `dialogs.rs` (New Version, Log) so
+/// their rects stay expressed in Rufus DLU, not hand-converted px.
+pub const fn dlu_x_to_px(dlu: i32) -> i32 {
+    (dlu * 7 + 2) / 4
+}
+
+/// Rufus dialog-unit → 96-DPI pixel, vertical: `py = DLU_y × 15/8`,
+/// rounded to nearest (e.g. 19 DLU → 36 px, 245 DLU → 459 px).
+pub const fn dlu_y_to_px(dlu: i32) -> i32 {
+    (dlu * 15 + 4) / 8
+}
+
+// ---------------------------------------------------------------------------
 // Update policy — Rufus `UpdateCallback` / `SetUpdateCheck` (stdlg.c).
 // ---------------------------------------------------------------------------
 
@@ -1445,6 +1465,22 @@ mod win32_impl {
         reg_set_dword(SETTINGS_KEY, "IncludeBetas", include_betas as u32);
     }
 
+    /// Load the persisted WARNING-dialog suppression flag
+    /// (`SuppressWarning`, next to the update settings above).
+    /// Defaults to `false` — the warning shows. Set when the user
+    /// checks "Do not show this message again" in the warning
+    /// dialog (`dialogs.rs` `show_warning`); Rufus suppresses its
+    /// notification the same way.
+    pub fn load_warning_suppressed() -> bool {
+        reg_get_dword(SETTINGS_KEY, "SuppressWarning").unwrap_or(0) != 0
+    }
+
+    /// Persist the WARNING-dialog suppression flag. `true` means
+    /// later writes skip the warning dialog entirely.
+    pub fn save_warning_suppressed(suppressed: bool) {
+        reg_set_dword(SETTINGS_KEY, "SuppressWarning", suppressed as u32);
+    }
+
     /// Unix time of the last update check (0 = never).
     pub fn load_last_update_check() -> u64 {
         reg_get_qword(SETTINGS_KEY, "LastUpdateCheck").unwrap_or(0)
@@ -2555,6 +2591,42 @@ mod tests {
         assert_eq!(a.version_line, "KalaBoot 1.0.0");
         assert!(a.blurb.contains("General Public License"));
         assert_eq!(a.url, KALABOOT_URL);
+    }
+
+    #[test]
+    fn dlu_to_px_matches_rufus_sizes_doc() {
+        // `docs/rufus-original-sizes.md` §2.9 / §2.4 — the new
+        // dialogs (`dialogs.rs`: New Version, Log) express their
+        // rects in Rufus DLU through these helpers; the converted
+        // pixels must equal the doc's rounded values exactly.
+        assert_eq!(dlu_x_to_px(384), 672);
+        assert_eq!(dlu_y_to_px(268), 503);
+        assert_eq!(dlu_x_to_px(366), 641);
+        assert_eq!(dlu_y_to_px(326), 611);
+        // New Version controls.
+        assert_eq!(dlu_x_to_px(10), 18);
+        assert_eq!(dlu_y_to_px(8), 15);
+        assert_eq!(dlu_x_to_px(366), 641);
+        assert_eq!(dlu_x_to_px(293), 513);
+        assert_eq!(dlu_y_to_px(212), 398);
+        assert_eq!(dlu_x_to_px(74), 130);
+        assert_eq!(dlu_y_to_px(11), 21);
+        assert_eq!(dlu_x_to_px(167), 292);
+        assert_eq!(dlu_y_to_px(245), 459);
+        assert_eq!(dlu_x_to_px(50), 88);
+        assert_eq!(dlu_y_to_px(12), 23);
+        assert_eq!(dlu_x_to_px(15), 26);
+        assert_eq!(dlu_y_to_px(77), 144);
+        assert_eq!(dlu_x_to_px(352), 616);
+        assert_eq!(dlu_y_to_px(88), 165);
+        // Log dialog controls.
+        assert_eq!(dlu_x_to_px(192), 336);
+        assert_eq!(dlu_y_to_px(305), 572);
+        assert_eq!(dlu_x_to_px(249), 436);
+        assert_eq!(dlu_x_to_px(306), 536);
+        assert_eq!(dlu_y_to_px(296), 555);
+        assert_eq!(dlu_y_to_px(0), 0);
+        assert_eq!(dlu_x_to_px(0), 0);
     }
 
     #[test]
