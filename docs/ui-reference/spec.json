@@ -1,0 +1,3456 @@
+{
+  "generated_by": "W4 (Wave 1) — headless Chromium (Playwright) screenshots of ts-spaces/kalaboot-figma-ui/index.html, Black theme (system dark)",
+  "source": "ts-spaces/kalaboot-figma-ui/index.html",
+  "theme_captured": "black",
+  "note": "PNGs are downscaled to 422 px wide (aspect preserved). Rects below are @100% coordinates (px in the real 422-wide window, or the dialog's documented @100% size for steps 9-10). Raw captures were 950 px wide (1306 px step 9, 1175 px step 10); scale = raw_width / target_width.",
+  "tokens": {
+    "black": {
+      "bg": "#0A0A0A",
+      "field": "#1C1C1E",
+      "field2": "#242426",
+      "text": "#FFFFFF",
+      "muted": "#C7C7CC",
+      "label": "#E3E3E8",
+      "border": "#6E6E73",
+      "divider": "#6E6E73",
+      "footer": "#0A0A0A",
+      "dlg_bg": "#0A0A0A",
+      "track": "#000000",
+      "crow": "#FFFFFF",
+      "focus": "#4DA3FF",
+      "green": "#0B6E2F",
+      "on_green": "#FFFFFF",
+      "warning": "#FFC400",
+      "on_warning": "#111111",
+      "danger": "#C81E1E",
+      "on_danger": "#FFFFFF",
+      "info": "#005FCC",
+      "on_info": "#FFFFFF",
+      "disabled": "#6E6E6E",
+      "disabled_text": "#808080",
+      "verify_ok": "#7ED491",
+      "verify_err": "#FF8A80",
+      "cancel_pressed_bg": "#6E6E73",
+      "cancel_pressed_text": "#FFFFFF"
+    },
+    "white": {
+      "bg": "#FFFFFF",
+      "field": "#FFFFFF",
+      "field2": "#F4F4F5",
+      "text": "#111111",
+      "muted": "#3F3F46",
+      "label": "#27272A",
+      "border": "#767676",
+      "divider": "#767676",
+      "footer": "#FFFFFF",
+      "dlg_bg": "#FFFFFF",
+      "track": "#FFFFFF",
+      "crow": "#111111",
+      "focus": "#005FCC",
+      "green": "#0B6E2F",
+      "on_green": "#FFFFFF",
+      "warning": "#FFC400",
+      "on_warning": "#111111",
+      "danger": "#C81E1E",
+      "on_danger": "#FFFFFF",
+      "info": "#005FCC",
+      "on_info": "#FFFFFF",
+      "disabled": "#6E6E6E",
+      "disabled_text": "#767676",
+      "verify_ok": "#0B6E2F",
+      "verify_err": "#C81E1E",
+      "cancel_pressed_bg": "#5A5A5A",
+      "cancel_pressed_text": "#FFFFFF"
+    },
+    "source": "docs/uiux-redesign-tokens.md (C1) + Figma space CSS (.kb.dark / .kb.white)"
+  },
+  "screens": [
+    {
+      "step": 1,
+      "title": "Windows 11 main",
+      "png": "01-windows-11-main.png",
+      "png_size": [
+        422,
+        617
+      ],
+      "raw_capture_size": [
+        950,
+        1389
+      ],
+      "scale_raw_to_100pct": 2.2512,
+      "frame_100pct_size": [
+        422,
+        617
+      ],
+      "rufus_dialog_size": null,
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 0.4,
+            "w": 421.1,
+            "h": 53.7
+          },
+          "spec": "Header · crow tile + title + version chip",
+          "tag": "div",
+          "text": "KalaBoot Bootable USB Creator v1.0.0 — ▢ ✕",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 65.7,
+            "w": 389.1,
+            "h": 217.1
+          },
+          "spec": "Drive Properties",
+          "tag": "section",
+          "text": "Drive Properties Device Boot selection Disk or ISO image (Please select) # SELECT Partition scheme GPT MBR Target system",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 165.2,
+            "w": 245.6,
+            "h": 24.0
+          },
+          "spec": "Boot selection · ISO file",
+          "tag": "div",
+          "text": "Disk or ISO image (Please select)",
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 310.4,
+            "y": 165.2,
+            "w": 83.2,
+            "h": 24.0
+          },
+          "spec": "SELECT split button",
+          "tag": "div",
+          "text": "SELECT",
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 292.6,
+            "w": 389.1,
+            "h": 168.7
+          },
+          "spec": "Format Options",
+          "tag": "section",
+          "text": "Format Options Volume label File system NTFS (Default) FAT32 exFAT UDF Cluster size 4096 bytes (Default) 8192 bytes 16 k",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 471.1,
+            "w": 389.1,
+            "h": 106.1
+          },
+          "spec": "Status · rectangular progress",
+          "tag": "section",
+          "text": "Status READY START CLOSE",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 505.7,
+            "w": 365.1,
+            "h": 24.9
+          },
+          "spec": "Progress bar · idle READY empty track · 56 px · radius 10",
+          "tag": "div",
+          "text": "READY",
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 212.3,
+            "y": 539.4,
+            "w": 95.9,
+            "h": 24.9
+          },
+          "spec": "START · disabled — no device attached",
+          "tag": "button",
+          "text": "START",
+          "color": "#FFFFFF",
+          "background": "#6E6E6E"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 590.5,
+            "w": 421.1,
+            "h": 26.0
+          },
+          "spec": "Status bar",
+          "tag": "div",
+          "text": "0 devices found 00:00:00",
+          "color": "#C6C6CE",
+          "background": "#0A0A0B"
+        }
+      ],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 36.9,
+            "y": 171.6,
+            "w": 216.2,
+            "h": 11.2
+          },
+          "role": "iso-name",
+          "tag": "span",
+          "text": "Disk or ISO image (Please select)",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 280.2,
+            "y": 165.2,
+            "w": 24.0,
+            "h": 24.0
+          },
+          "role": "hash-btn",
+          "tag": "button",
+          "text": "#",
+          "disabled": true,
+          "color": "#C6C6CE",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 310.4,
+            "y": 165.2,
+            "w": 61.8,
+            "h": 24.0
+          },
+          "role": "select-btn",
+          "tag": "button",
+          "text": "SELECT",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 372.2,
+            "y": 165.2,
+            "w": 21.3,
+            "h": 24.0
+          },
+          "role": "select-chev",
+          "tag": "button",
+          "text": "More image options",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 213.6,
+            "w": 177.2,
+            "h": 24.0
+          },
+          "role": "scheme",
+          "tag": "select",
+          "text": "GPT MBR",
+          "disabled": true,
+          "color": "#FFFFFF",
+          "background": "#1A1B1E"
+        },
+        {
+          "rect_100pct": {
+            "x": 216.3,
+            "y": 213.6,
+            "w": 177.2,
+            "h": 24.0
+          },
+          "role": "target",
+          "tag": "select",
+          "text": "UEFI (non-CSM) BIOS (or UEFI-CSM)",
+          "disabled": true,
+          "color": "#FFFFFF",
+          "background": "#1A1B1E"
+        },
+        {
+          "rect_100pct": {
+            "x": 357.1,
+            "y": 218.5,
+            "w": 14.2,
+            "h": 14.2
+          },
+          "role": "help",
+          "tag": "button",
+          "text": "?",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 245.6,
+            "w": 365.1,
+            "h": 25.3
+          },
+          "role": "adv-drive-exp",
+          "tag": "button",
+          "text": "Show advanced drive properties",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 343.6,
+            "w": 365.1,
+            "h": 24.0
+          },
+          "role": "volume",
+          "tag": "input",
+          "disabled": true,
+          "color": "#FFFFFF",
+          "background": "#1A1B1E"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 424.0,
+            "w": 365.1,
+            "h": 25.3
+          },
+          "role": "fmt-expander",
+          "tag": "button",
+          "text": "Show advanced format options",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 36.9,
+            "y": 430.3,
+            "w": 137.6,
+            "h": 12.9
+          },
+          "role": "fmt-expander-txt",
+          "tag": "span",
+          "text": "Show advanced format options",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 505.7,
+            "w": 365.1,
+            "h": 24.9
+          },
+          "role": "progress",
+          "tag": "div",
+          "text": "READY",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.9,
+            "y": 506.1,
+            "w": 364.3,
+            "h": 24.0
+          },
+          "role": "progress-txt",
+          "tag": "div",
+          "text": "READY",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 31.5,
+            "y": 541.7,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-lang",
+          "tag": "button",
+          "text": "Language",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 53.7,
+            "y": 541.7,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-about",
+          "tag": "button",
+          "text": "About KalaBoot",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 76.0,
+            "y": 541.7,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-settings",
+          "tag": "button",
+          "text": "Settings",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 98.2,
+            "y": 541.7,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-log",
+          "tag": "button",
+          "text": "Show the log",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 212.3,
+            "y": 539.4,
+            "w": 95.9,
+            "h": 24.9
+          },
+          "role": "start",
+          "tag": "button",
+          "text": "START",
+          "disabled": true,
+          "color": "#FFFFFF",
+          "background": "#6E6E6E"
+        },
+        {
+          "rect_100pct": {
+            "x": 315.4,
+            "y": 539.4,
+            "w": 78.2,
+            "h": 24.9
+          },
+          "role": "cancel",
+          "tag": "button",
+          "text": "CLOSE",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 591.0,
+            "w": 354.1,
+            "h": 25.5
+          },
+          "role": "foot-path",
+          "tag": "div",
+          "text": "0 devices found",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 354.6,
+            "y": 591.0,
+            "w": 67.0,
+            "h": 25.5
+          },
+          "role": "timer",
+          "tag": "div",
+          "text": "00:00:00",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        }
+      ],
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    },
+    {
+      "step": 2,
+      "title": "Ubuntu 22.04",
+      "png": "02-ubuntu-2204.png",
+      "png_size": [
+        422,
+        763
+      ],
+      "raw_capture_size": [
+        950,
+        1718
+      ],
+      "scale_raw_to_100pct": 2.2512,
+      "frame_100pct_size": [
+        422,
+        763
+      ],
+      "rufus_dialog_size": null,
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 0.4,
+            "w": 421.1,
+            "h": 53.7
+          },
+          "spec": "Header · crow tile + title + version chip",
+          "tag": "div",
+          "text": "KalaBoot Bootable USB Creator v1.0.0 — ▢ ✕",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 65.7,
+            "w": 389.1,
+            "h": 362.8
+          },
+          "spec": "Drive Properties",
+          "tag": "section",
+          "text": "Drive Properties Device UBUNTU 22_0 (F:) [8 GB] USB Drive (32 GB) — SanDisk USB 3.2 (E:) Boot selection ubuntu-22.04-des",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 165.2,
+            "w": 245.6,
+            "h": 24.0
+          },
+          "spec": "Boot selection · ISO file",
+          "tag": "div",
+          "text": "ubuntu-22.04-desktop-amd64.iso",
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 310.4,
+            "y": 165.2,
+            "w": 83.2,
+            "h": 24.0
+          },
+          "spec": "SELECT split button",
+          "tag": "div",
+          "text": "SELECT",
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 438.3,
+            "w": 389.1,
+            "h": 168.7
+          },
+          "spec": "Format Options",
+          "tag": "section",
+          "text": "Format Options Volume label File system FAT32 (Default) NTFS exFAT Cluster size 4096 bytes (Default) 8192 bytes 16 kilob",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 616.8,
+            "w": 389.1,
+            "h": 106.1
+          },
+          "spec": "Status · READY",
+          "tag": "section",
+          "text": "Status READY START CLOSE",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 651.4,
+            "w": 365.1,
+            "h": 24.9
+          },
+          "spec": "Progress bar · READY",
+          "tag": "div",
+          "text": "READY",
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 212.3,
+            "y": 685.2,
+            "w": 95.9,
+            "h": 24.9
+          },
+          "spec": "START · dark green / white · 56 px · radius 12",
+          "tag": "button",
+          "text": "START",
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 736.2,
+            "w": 421.1,
+            "h": 26.0
+          },
+          "spec": "Status bar",
+          "tag": "div",
+          "text": "1 device found 00:00:00",
+          "color": "#C6C6CE",
+          "background": "#0A0A0B"
+        }
+      ],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 369.6,
+            "y": 116.7,
+            "w": 24.0,
+            "h": 24.0
+          },
+          "role": "save-device",
+          "tag": "button",
+          "text": "Save device image",
+          "disabled": false,
+          "color": "#5EA9FF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 36.9,
+            "y": 171.6,
+            "w": 195.8,
+            "h": 11.2
+          },
+          "role": "iso-name",
+          "tag": "span",
+          "text": "ubuntu-22.04-desktop-amd64.iso",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 280.2,
+            "y": 165.2,
+            "w": 24.0,
+            "h": 24.0
+          },
+          "role": "hash-btn",
+          "tag": "button",
+          "text": "#",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 310.4,
+            "y": 165.2,
+            "w": 61.8,
+            "h": 24.0
+          },
+          "role": "select-btn",
+          "tag": "button",
+          "text": "SELECT",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 372.2,
+            "y": 165.2,
+            "w": 21.3,
+            "h": 24.0
+          },
+          "role": "select-chev",
+          "tag": "button",
+          "text": "More image options",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 213.6,
+            "w": 242.5,
+            "h": 24.0
+          },
+          "role": "persist-range",
+          "tag": "input",
+          "text": "4",
+          "disabled": false,
+          "color": "#9D968E",
+          "background": "#3B3B3B"
+        },
+        {
+          "rect_100pct": {
+            "x": 279.0,
+            "y": 213.6,
+            "w": 55.1,
+            "h": 24.0
+          },
+          "role": "persist-num",
+          "tag": "input",
+          "text": "4",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 342.0,
+            "y": 213.6,
+            "w": 51.5,
+            "h": 24.0
+          },
+          "role": "persist-unit",
+          "tag": "select",
+          "text": "GB MB",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 241.1,
+            "w": 365.1,
+            "h": 13.8
+          },
+          "role": "persist-note",
+          "tag": "p",
+          "text": "4 GB (4096 MB) of the 8 GB drive keeps your files and settings between boots.",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 279.3,
+            "w": 177.2,
+            "h": 24.0
+          },
+          "role": "scheme",
+          "tag": "select",
+          "text": "MBR GPT",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 216.3,
+            "y": 279.3,
+            "w": 177.2,
+            "h": 24.0
+          },
+          "role": "target",
+          "tag": "select",
+          "text": "BIOS or UEFI UEFI (non-CSM)",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 311.3,
+            "w": 365.1,
+            "h": 25.3
+          },
+          "role": "adv-drive-exp",
+          "tag": "button",
+          "text": "Hide advanced drive properties",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 36.9,
+            "y": 317.5,
+            "w": 138.8,
+            "h": 12.9
+          },
+          "role": "adv-drive-txt",
+          "tag": "span",
+          "text": "Hide advanced drive properties",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 344.6,
+            "w": 365.1,
+            "h": 72.0
+          },
+          "role": "adv-drive",
+          "tag": "div",
+          "text": "List USB Hard Drives Add fixes for old BIOSes (extra partition, align, etc.) Use",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 34.6,
+            "y": 398.4,
+            "w": 12.4,
+            "h": 12.4
+          },
+          "role": "bios-chk",
+          "tag": "input",
+          "text": "on",
+          "disabled": true,
+          "color": "#AAAAAA",
+          "background": "#1A1B1E"
+        },
+        {
+          "rect_100pct": {
+            "x": 260.3,
+            "y": 392.6,
+            "w": 133.3,
+            "h": 24.0
+          },
+          "role": "bios-id",
+          "tag": "select",
+          "text": "0x80 (Default) 0x00",
+          "disabled": true,
+          "color": "#FFFFFF",
+          "background": "#1A1B1E"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 489.3,
+            "w": 365.1,
+            "h": 24.0
+          },
+          "role": "volume",
+          "tag": "input",
+          "text": "Ubuntu 22.04 LTS amd64",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 569.7,
+            "w": 365.1,
+            "h": 25.3
+          },
+          "role": "fmt-expander",
+          "tag": "button",
+          "text": "Show advanced format options",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 36.9,
+            "y": 576.0,
+            "w": 137.6,
+            "h": 12.9
+          },
+          "role": "fmt-expander-txt",
+          "tag": "span",
+          "text": "Show advanced format options",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 651.4,
+            "w": 365.1,
+            "h": 24.9
+          },
+          "role": "progress",
+          "tag": "div",
+          "text": "READY",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.9,
+            "y": 651.8,
+            "w": 364.3,
+            "h": 24.0
+          },
+          "role": "progress-txt",
+          "tag": "div",
+          "text": "READY",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 31.5,
+            "y": 687.4,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-lang",
+          "tag": "button",
+          "text": "Language",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 53.7,
+            "y": 687.4,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-about",
+          "tag": "button",
+          "text": "About KalaBoot",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 76.0,
+            "y": 687.4,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-settings",
+          "tag": "button",
+          "text": "Settings",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 98.2,
+            "y": 687.4,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-log",
+          "tag": "button",
+          "text": "Show the log",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 212.3,
+            "y": 685.2,
+            "w": 95.9,
+            "h": 24.9
+          },
+          "role": "start",
+          "tag": "button",
+          "text": "START",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        },
+        {
+          "rect_100pct": {
+            "x": 315.4,
+            "y": 685.2,
+            "w": 78.2,
+            "h": 24.9
+          },
+          "role": "cancel",
+          "tag": "button",
+          "text": "CLOSE",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 736.7,
+            "w": 354.1,
+            "h": 25.5
+          },
+          "role": "foot-path",
+          "tag": "div",
+          "text": "1 device found",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 354.6,
+            "y": 736.7,
+            "w": 67.0,
+            "h": 25.5
+          },
+          "role": "timer",
+          "tag": "div",
+          "text": "00:00:00",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        }
+      ],
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    },
+    {
+      "step": 3,
+      "title": "Download ISO",
+      "png": "03-download-iso.png",
+      "png_size": [
+        422,
+        517
+      ],
+      "raw_capture_size": [
+        950,
+        1163
+      ],
+      "scale_raw_to_100pct": 2.2512,
+      "frame_100pct_size": [
+        422,
+        517
+      ],
+      "rufus_dialog_size": null,
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 0.4,
+            "w": 421.1,
+            "h": 53.7
+          },
+          "spec": "Header · crow tile + title + version chip",
+          "tag": "div",
+          "text": "KalaBoot Bootable USB Creator v1.0.0 — ▢ ✕",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 33.3,
+            "y": 85.7,
+            "w": 355.4,
+            "h": 370.5
+          },
+          "spec": "Dialog · Download ISO Image",
+          "tag": "div",
+          "text": "Download ISO Image ✕ Version Windows 11 Windows 10 Windows 8.1 Release 22H2 v1 (Build 22621.525 - 2022.10) 21H2 (Build 2",
+          "color": "#FFFFFF",
+          "background": "#101012"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 489.5,
+            "w": 421.1,
+            "h": 26.0
+          },
+          "spec": "Status bar",
+          "tag": "div",
+          "text": "1 device found 00:00:00",
+          "color": "#C6C6CE",
+          "background": "#0A0A0B"
+        }
+      ],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 357.1,
+            "y": 95.1,
+            "w": 19.5,
+            "h": 19.5
+          },
+          "role": "dlg-close",
+          "tag": "button",
+          "text": "✕",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 51.5,
+            "y": 382.5,
+            "w": 12.4,
+            "h": 12.4
+          },
+          "role": "browser-chk",
+          "tag": "input",
+          "text": "on",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 214.1,
+            "y": 420.2,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "back",
+          "tag": "button",
+          "text": "Back",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 298.5,
+            "y": 420.2,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "download",
+          "tag": "button",
+          "text": "Download",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        }
+      ],
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    },
+    {
+      "step": 4,
+      "title": "Windows User Experience",
+      "png": "04-windows-user-experience.png",
+      "png_size": [
+        422,
+        433
+      ],
+      "raw_capture_size": [
+        950,
+        974
+      ],
+      "scale_raw_to_100pct": 2.2512,
+      "frame_100pct_size": [
+        422,
+        433
+      ],
+      "rufus_dialog_size": null,
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 0.4,
+            "w": 421.1,
+            "h": 53.7
+          },
+          "spec": "Header · crow tile + title + version chip",
+          "tag": "div",
+          "text": "KalaBoot Bootable USB Creator v1.0.0 — ▢ ✕",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 70.2,
+            "w": 389.1,
+            "h": 254.6
+          },
+          "spec": "Dialog · Windows User Experience",
+          "tag": "div",
+          "text": "Windows User Experience ? Customize Windows installation? Remove requirement for 4GB+ RAM, Secure Boot and TPM 2.0 Remov",
+          "color": "#FFFFFF",
+          "background": "#101012"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 406.0,
+            "w": 421.1,
+            "h": 26.0
+          },
+          "spec": "Status bar",
+          "tag": "div",
+          "text": "1 device found 00:00:00",
+          "color": "#C6C6CE",
+          "background": "#0A0A0B"
+        }
+      ],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 145.3,
+            "w": 365.1,
+            "h": 125.3
+          },
+          "role": "wue-list",
+          "tag": "div",
+          "text": "Remove requirement for 4GB+ RAM, Secure Boot and TPM 2.0 Remove requirement for ",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 231.0,
+            "y": 291.5,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "cancel",
+          "tag": "button",
+          "text": "Cancel",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 315.4,
+            "y": 291.5,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "ok",
+          "tag": "button",
+          "text": "OK",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        }
+      ],
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    },
+    {
+      "step": 5,
+      "title": "Checksum",
+      "png": "05-checksum.png",
+      "png_size": [
+        422,
+        465
+      ],
+      "raw_capture_size": [
+        950,
+        1046
+      ],
+      "scale_raw_to_100pct": 2.2512,
+      "frame_100pct_size": [
+        422,
+        465
+      ],
+      "rufus_dialog_size": null,
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 0.4,
+            "w": 421.1,
+            "h": 53.7
+          },
+          "spec": "Header · crow tile + title + version chip",
+          "tag": "div",
+          "text": "KalaBoot Bootable USB Creator v1.0.0 — ▢ ✕",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 70.2,
+            "w": 389.1,
+            "h": 252.3
+          },
+          "spec": "Dialog · Checksum",
+          "tag": "div",
+          "text": "debian-11.4.0-amd64-netinst.iso ✕ MD5 d78b390d70e4a858b41d6bdfdd4b27a0 Copy SHA1 a11a1965243f3af7aed0eec8645114cbe824818",
+          "color": "#FFFFFF",
+          "background": "#101012"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 362.8,
+            "w": 389.1,
+            "h": 24.9
+          },
+          "spec": "Progress bar · dark green / white READY",
+          "tag": "div",
+          "text": "READY",
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 437.5,
+            "w": 421.1,
+            "h": 26.0
+          },
+          "spec": "Status bar",
+          "tag": "div",
+          "text": "1 device found 00:00:00",
+          "color": "#C6C6CE",
+          "background": "#0A0A0B"
+        }
+      ],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 374.0,
+            "y": 79.5,
+            "w": 19.5,
+            "h": 19.5
+          },
+          "role": "dlg-close",
+          "tag": "button",
+          "text": "✕",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 85.3,
+            "y": 119.9,
+            "w": 257.3,
+            "h": 27.7
+          },
+          "role": "hash",
+          "tag": "div",
+          "text": "d78b390d70e4a858b41d6bdfdd4b27a0",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0A0A0B"
+        },
+        {
+          "rect_100pct": {
+            "x": 349.7,
+            "y": 119.9,
+            "w": 43.9,
+            "h": 24.0
+          },
+          "role": "copy-hash",
+          "tag": "button",
+          "text": "Copy",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 85.3,
+            "y": 155.7,
+            "w": 257.3,
+            "h": 27.7
+          },
+          "role": "hash",
+          "tag": "div",
+          "text": "a11a1965243f3af7aed0eec8645114cbe8248186",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0A0A0B"
+        },
+        {
+          "rect_100pct": {
+            "x": 349.7,
+            "y": 155.7,
+            "w": 43.9,
+            "h": 24.0
+          },
+          "role": "copy-hash",
+          "tag": "button",
+          "text": "Copy",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 85.3,
+            "y": 191.4,
+            "w": 257.3,
+            "h": 41.2
+          },
+          "role": "hash",
+          "tag": "div",
+          "text": "d490a35d36030592839f24e468a5b818c919943967012037d6ab3d65d030ef7f",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0A0A0B"
+        },
+        {
+          "rect_100pct": {
+            "x": 349.7,
+            "y": 191.4,
+            "w": 43.9,
+            "h": 24.0
+          },
+          "role": "copy-hash",
+          "tag": "button",
+          "text": "Copy",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 315.4,
+            "y": 289.2,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "ok",
+          "tag": "button",
+          "text": "OK",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 362.8,
+            "w": 389.1,
+            "h": 24.9
+          },
+          "role": "progress",
+          "tag": "div",
+          "text": "READY",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.9,
+            "y": 363.3,
+            "w": 388.2,
+            "h": 24.0
+          },
+          "role": "progress-txt",
+          "tag": "div",
+          "text": "READY",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 19.5,
+            "y": 397.9,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-lang",
+          "tag": "button",
+          "text": "Language",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 41.8,
+            "y": 397.9,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-about",
+          "tag": "button",
+          "text": "About KalaBoot",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 64.0,
+            "y": 397.9,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-settings",
+          "tag": "button",
+          "text": "Settings",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 86.2,
+            "y": 397.9,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-log",
+          "tag": "button",
+          "text": "Show the log",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 224.3,
+            "y": 395.7,
+            "w": 95.9,
+            "h": 24.9
+          },
+          "role": "start",
+          "tag": "button",
+          "text": "START",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        },
+        {
+          "rect_100pct": {
+            "x": 327.4,
+            "y": 395.7,
+            "w": 78.2,
+            "h": 24.9
+          },
+          "role": "cancel",
+          "tag": "button",
+          "text": "CLOSE",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 437.9,
+            "w": 354.1,
+            "h": 25.5
+          },
+          "role": "foot-path",
+          "tag": "div",
+          "text": "1 device found",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 354.6,
+            "y": 437.9,
+            "w": 67.0,
+            "h": 25.5
+          },
+          "role": "timer",
+          "tag": "div",
+          "text": "00:00:00",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        }
+      ],
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    },
+    {
+      "step": 6,
+      "title": "Wrong-disk warning",
+      "png": "06-wrong-disk-warning.png",
+      "png_size": [
+        422,
+        601
+      ],
+      "raw_capture_size": [
+        950,
+        1354
+      ],
+      "scale_raw_to_100pct": 2.2512,
+      "frame_100pct_size": [
+        422,
+        601
+      ],
+      "rufus_dialog_size": null,
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 0.4,
+            "w": 421.1,
+            "h": 53.7
+          },
+          "spec": "Header · crow tile + title + version chip",
+          "tag": "div",
+          "text": "KalaBoot Bootable USB Creator v1.0.0 — ▢ ✕",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 65.7,
+            "w": 389.1,
+            "h": 183.8
+          },
+          "spec": "Drive Properties",
+          "tag": "section",
+          "text": "Drive Properties Device Samsung SSD 980 PRO — System disk (C:) [512 GB] USB Drive (32 GB) — SanDisk USB 3.2 (E:) Boot se",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 165.2,
+            "w": 328.7,
+            "h": 24.0
+          },
+          "spec": "Boot selection · ISO file",
+          "tag": "div",
+          "text": "Win11_22H2_EnglishInternational_x64.iso",
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 259.3,
+            "w": 389.1,
+            "h": 186.2
+          },
+          "spec": "Wrong-disk warning · danger panel",
+          "tag": "section",
+          "text": "Wrong-disk warning Wrong disk — system drive selected Samsung SSD 980 PRO — System disk (C:) [512 GB] This looks like yo",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 293.9,
+            "w": 365.1,
+            "h": 139.6
+          },
+          "spec": "Danger panel · --kb-danger #C81E1E",
+          "tag": "div",
+          "text": "Wrong disk — system drive selected Samsung SSD 980 PRO — System disk (C:) [512 GB] This looks like your internal system ",
+          "color": "#FFFFFF",
+          "background": "#C81E1E"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 455.3,
+            "w": 389.1,
+            "h": 106.1
+          },
+          "spec": "Status · blocked",
+          "tag": "section",
+          "text": "Status BLOCKED — SYSTEM DISK START CANCEL",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 489.8,
+            "w": 365.1,
+            "h": 24.9
+          },
+          "spec": "Progress bar · BLOCKED — SYSTEM DISK",
+          "tag": "div",
+          "text": "BLOCKED — SYSTEM DISK",
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 212.3,
+            "y": 523.6,
+            "w": 95.9,
+            "h": 24.9
+          },
+          "spec": "START · disabled while a system disk is selected",
+          "tag": "button",
+          "text": "START",
+          "color": "#FFFFFF",
+          "background": "#6E6E6E"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 574.7,
+            "w": 421.1,
+            "h": 26.0
+          },
+          "spec": "Status bar",
+          "tag": "div",
+          "text": "System disk blocked — nothing written 00:00:00",
+          "color": "#C6C6CE",
+          "background": "#0A0A0B"
+        }
+      ],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 116.7,
+            "w": 365.1,
+            "h": 24.0
+          },
+          "role": "wrong-device",
+          "tag": "select",
+          "text": "Samsung SSD 980 PRO — System disk (C:) [512 GB] USB Drive (32 GB) — SanDisk USB ",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 363.4,
+            "y": 165.2,
+            "w": 24.0,
+            "h": 24.0
+          },
+          "role": "hash-btn",
+          "tag": "button",
+          "text": "#",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 213.6,
+            "w": 177.2,
+            "h": 24.0
+          },
+          "role": "scheme",
+          "tag": "select",
+          "text": "GPT MBR",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 216.3,
+            "y": 213.6,
+            "w": 177.2,
+            "h": 24.0
+          },
+          "role": "target",
+          "tag": "select",
+          "text": "UEFI (non-CSM) BIOS (or UEFI-CSM)",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 293.9,
+            "w": 365.1,
+            "h": 139.6
+          },
+          "role": "danger-panel",
+          "tag": "div",
+          "text": "Wrong disk — system drive selected Samsung SSD 980 PRO — System disk (C:) [512 G",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#C81E1E"
+        },
+        {
+          "rect_100pct": {
+            "x": 76.8,
+            "y": 326.2,
+            "w": 304.7,
+            "h": 14.2
+          },
+          "role": "danger-device",
+          "tag": "p",
+          "text": "Samsung SSD 980 PRO — System disk (C:) [512 GB]",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 40.4,
+            "y": 397.5,
+            "w": 83.9,
+            "h": 24.0
+          },
+          "role": "do-not-write",
+          "tag": "button",
+          "text": "Do not write",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#C81E1E"
+        },
+        {
+          "rect_100pct": {
+            "x": 130.5,
+            "y": 397.5,
+            "w": 131.5,
+            "h": 24.0
+          },
+          "role": "choose-device",
+          "tag": "button",
+          "text": "Choose another device",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 489.8,
+            "w": 365.1,
+            "h": 24.9
+          },
+          "role": "wrong-progress",
+          "tag": "div",
+          "text": "BLOCKED — SYSTEM DISK",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.9,
+            "y": 490.3,
+            "w": 364.3,
+            "h": 24.0
+          },
+          "role": "wrong-fill",
+          "tag": "div",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#C81E1E"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.9,
+            "y": 490.3,
+            "w": 364.3,
+            "h": 24.0
+          },
+          "role": "wrong-txt",
+          "tag": "div",
+          "text": "BLOCKED — SYSTEM DISK",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 31.5,
+            "y": 525.8,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-lang",
+          "tag": "button",
+          "text": "Language",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 53.7,
+            "y": 525.8,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-about",
+          "tag": "button",
+          "text": "About KalaBoot",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 76.0,
+            "y": 525.8,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-settings",
+          "tag": "button",
+          "text": "Settings",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 98.2,
+            "y": 525.8,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-log",
+          "tag": "button",
+          "text": "Show the log",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 212.3,
+            "y": 523.6,
+            "w": 95.9,
+            "h": 24.9
+          },
+          "role": "wrong-start",
+          "tag": "button",
+          "text": "START",
+          "disabled": true,
+          "color": "#FFFFFF",
+          "background": "#6E6E6E"
+        },
+        {
+          "rect_100pct": {
+            "x": 315.4,
+            "y": 523.6,
+            "w": 78.2,
+            "h": 24.9
+          },
+          "role": "wrong-cancel",
+          "tag": "button",
+          "text": "CANCEL",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 575.1,
+            "w": 354.1,
+            "h": 25.5
+          },
+          "role": "foot-path",
+          "tag": "div",
+          "text": "System disk blocked — nothing written",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 354.6,
+            "y": 575.1,
+            "w": 67.0,
+            "h": 25.5
+          },
+          "role": "timer",
+          "tag": "div",
+          "text": "00:00:00",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        }
+      ],
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    },
+    {
+      "step": 7,
+      "title": "ISO verify (SHA-256)",
+      "png": "07-iso-verify-sha256.png",
+      "png_size": [
+        422,
+        655
+      ],
+      "raw_capture_size": [
+        950,
+        1475
+      ],
+      "scale_raw_to_100pct": 2.2512,
+      "frame_100pct_size": [
+        422,
+        655
+      ],
+      "rufus_dialog_size": null,
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 0.4,
+            "w": 421.1,
+            "h": 53.7
+          },
+          "spec": "Header · crow tile + title + version chip",
+          "tag": "div",
+          "text": "KalaBoot Bootable USB Creator v1.0.0 — ▢ ✕",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 65.7,
+            "w": 389.1,
+            "h": 135.4
+          },
+          "spec": "Drive Properties",
+          "tag": "section",
+          "text": "Drive Properties Device USB Drive (32 GB) — SanDisk USB 3.2 (E:) USB Drive (16 GB) — Kingston DataTraveler (G:) Boot sel",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 165.2,
+            "w": 328.7,
+            "h": 24.0
+          },
+          "spec": "Boot selection · ISO file",
+          "tag": "div",
+          "text": "debian-11.4.0-amd64-netinst.iso",
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 210.9,
+            "w": 389.1,
+            "h": 288.4
+          },
+          "spec": "ISO verification · SHA-256",
+          "tag": "section",
+          "text": "ISO verification SHA-256 PASS debian-11.4.0-amd64-netinst.iso Expected SHA-256 d490a35d36030592839f24e468a5b818c91994396",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 245.5,
+            "w": 365.1,
+            "h": 241.9
+          },
+          "spec": "Verify panel · Verifying… — START disabled until SHA-256 PASS",
+          "tag": "div",
+          "text": "SHA-256 PASS debian-11.4.0-amd64-netinst.iso Expected SHA-256 d490a35d36030592839f24e468a5b818c919943967012037d6ab3d65d0",
+          "color": "#FFFFFF",
+          "background": "#0A0A0B"
+        },
+        {
+          "rect_100pct": {
+            "x": 39.5,
+            "y": 383.8,
+            "w": 342.9,
+            "h": 24.9
+          },
+          "spec": "Verify progress · Verifying SHA-256",
+          "tag": "div",
+          "text": "SHA-256 verified ✓",
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 509.1,
+            "w": 389.1,
+            "h": 106.1
+          },
+          "spec": "Status · READY",
+          "tag": "section",
+          "text": "Status READY START CANCEL",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 543.7,
+            "w": 365.1,
+            "h": 24.9
+          },
+          "spec": "Progress bar · READY",
+          "tag": "div",
+          "text": "READY",
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 212.3,
+            "y": 577.4,
+            "w": 95.9,
+            "h": 24.9
+          },
+          "spec": "START · disabled while Verifying…, enabled after SHA-256 PASS",
+          "tag": "button",
+          "text": "START",
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 628.5,
+            "w": 421.1,
+            "h": 26.0
+          },
+          "spec": "Status bar",
+          "tag": "div",
+          "text": "1 device found 00:00:00",
+          "color": "#C6C6CE",
+          "background": "#0A0A0B"
+        }
+      ],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 363.4,
+            "y": 165.2,
+            "w": 24.0,
+            "h": 24.0
+          },
+          "role": "hash-btn",
+          "tag": "button",
+          "text": "#",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 87.4,
+            "y": 256.6,
+            "w": 28.7,
+            "h": 15.0
+          },
+          "role": "verify-state",
+          "tag": "span",
+          "text": "PASS",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        },
+        {
+          "rect_100pct": {
+            "x": 39.5,
+            "y": 348.1,
+            "w": 342.9,
+            "h": 27.7
+          },
+          "role": "computed-hash",
+          "tag": "div",
+          "text": "d490a35d36030592839f24e468a5b818c919943967012037d6ab3d65d030ef7f",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0A0A0B"
+        },
+        {
+          "rect_100pct": {
+            "x": 39.5,
+            "y": 383.8,
+            "w": 342.9,
+            "h": 24.9
+          },
+          "role": "verify-progress",
+          "tag": "div",
+          "text": "SHA-256 verified ✓",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 40.0,
+            "y": 384.3,
+            "w": 342.0,
+            "h": 24.0
+          },
+          "role": "verify-fill",
+          "tag": "div",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        },
+        {
+          "rect_100pct": {
+            "x": 40.0,
+            "y": 384.3,
+            "w": 342.0,
+            "h": 24.0
+          },
+          "role": "verify-txt",
+          "tag": "div",
+          "text": "SHA-256 verified ✓",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 39.5,
+            "y": 416.7,
+            "w": 342.9,
+            "h": 27.5
+          },
+          "role": "verify-note",
+          "tag": "p",
+          "text": "Automatic SHA-256 verification passed — expected and computed hashes match, so S",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 39.5,
+            "y": 452.3,
+            "w": 81.7,
+            "h": 24.0
+          },
+          "role": "verify-again",
+          "tag": "button",
+          "text": "Verify again",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 543.7,
+            "w": 365.1,
+            "h": 24.9
+          },
+          "role": "progress",
+          "tag": "div",
+          "text": "READY",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.9,
+            "y": 544.1,
+            "w": 364.3,
+            "h": 24.0
+          },
+          "role": "progress-txt",
+          "tag": "div",
+          "text": "READY",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 31.5,
+            "y": 579.7,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-lang",
+          "tag": "button",
+          "text": "Language",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 53.7,
+            "y": 579.7,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-about",
+          "tag": "button",
+          "text": "About KalaBoot",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 76.0,
+            "y": 579.7,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-settings",
+          "tag": "button",
+          "text": "Settings",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 98.2,
+            "y": 579.7,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-log",
+          "tag": "button",
+          "text": "Show the log",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 212.3,
+            "y": 577.4,
+            "w": 95.9,
+            "h": 24.9
+          },
+          "role": "start",
+          "tag": "button",
+          "text": "START",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        },
+        {
+          "rect_100pct": {
+            "x": 315.4,
+            "y": 577.4,
+            "w": 78.2,
+            "h": 24.9
+          },
+          "role": "cancel",
+          "tag": "button",
+          "text": "CANCEL",
+          "disabled": true,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 629.0,
+            "w": 354.1,
+            "h": 25.5
+          },
+          "role": "foot-path",
+          "tag": "div",
+          "text": "1 device found",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 354.6,
+            "y": 629.0,
+            "w": 67.0,
+            "h": 25.5
+          },
+          "role": "timer",
+          "tag": "div",
+          "text": "00:00:00",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        }
+      ],
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    },
+    {
+      "step": 8,
+      "title": "Warning dialog",
+      "png": "08-warning-dialog.png",
+      "png_size": [
+        422,
+        746
+      ],
+      "raw_capture_size": [
+        950,
+        1679
+      ],
+      "scale_raw_to_100pct": 2.2512,
+      "frame_100pct_size": [
+        422,
+        746
+      ],
+      "rufus_dialog_size": null,
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 0.4,
+            "w": 421.1,
+            "h": 53.7
+          },
+          "spec": "Header · crow tile + title + version chip",
+          "tag": "div",
+          "text": "KalaBoot Bootable USB Creator v1.0.0 — ▢ ✕",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 65.7,
+            "w": 389.1,
+            "h": 265.5
+          },
+          "spec": "Drive Properties",
+          "tag": "section",
+          "text": "Drive Properties Device technical junaid USB (E:) [64 GB] USB Drive (32 GB) — SanDisk USB 3.2 (E:) USB Drive (16 GB) — K",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 165.2,
+            "w": 245.6,
+            "h": 24.0
+          },
+          "spec": "Boot selection · ISO file",
+          "tag": "div",
+          "text": "Win11_22H2_EnglishInternational_x64v2.iso",
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 310.4,
+            "y": 165.2,
+            "w": 83.2,
+            "h": 24.0
+          },
+          "spec": "SELECT split button",
+          "tag": "div",
+          "text": "SELECT",
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 341.1,
+            "w": 389.1,
+            "h": 248.7
+          },
+          "spec": "Format Options",
+          "tag": "section",
+          "text": "Format Options Volume label File system NTFS (Default) FAT32 exFAT UDF Cluster size 4096 bytes (Default) 8192 bytes 16 k",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 599.5,
+            "w": 389.1,
+            "h": 106.1
+          },
+          "spec": "Status · READY",
+          "tag": "section",
+          "text": "Status READY START CANCEL",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 634.1,
+            "w": 365.1,
+            "h": 24.9
+          },
+          "spec": "Progress bar · READY",
+          "tag": "div",
+          "text": "READY",
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 212.3,
+            "y": 667.8,
+            "w": 95.9,
+            "h": 24.9
+          },
+          "spec": "START · dark green / white · 56 px · radius 12",
+          "tag": "button",
+          "text": "START",
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 718.9,
+            "w": 421.1,
+            "h": 26.0
+          },
+          "spec": "Status bar",
+          "tag": "div",
+          "text": "1 device found 00:00:00",
+          "color": "#C6C6CE",
+          "background": "#0A0A0B"
+        },
+        {
+          "rect_100pct": {
+            "x": 36.2,
+            "y": 226.1,
+            "w": 349.6,
+            "h": 175.6
+          },
+          "spec": "Dialog · Warning — all data will be destroyed",
+          "tag": "div",
+          "text": "KalaBoot ✕ WARNING: ALL DATA ON DEVICE 'technical junaid USB (E:) [64 GB]' WILL BE DESTROYED. To continue with this oper",
+          "color": "#FFFFFF",
+          "background": "#101012"
+        }
+      ],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 36.9,
+            "y": 171.6,
+            "w": 195.8,
+            "h": 11.2
+          },
+          "role": "iso-name",
+          "tag": "span",
+          "text": "Win11_22H2_EnglishInternational_x64v2.iso",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 280.2,
+            "y": 165.2,
+            "w": 24.0,
+            "h": 24.0
+          },
+          "role": "hash-btn",
+          "tag": "button",
+          "text": "#",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 310.4,
+            "y": 165.2,
+            "w": 61.8,
+            "h": 24.0
+          },
+          "role": "select-btn",
+          "tag": "button",
+          "text": "SELECT",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 372.2,
+            "y": 165.2,
+            "w": 21.3,
+            "h": 24.0
+          },
+          "role": "select-chev",
+          "tag": "button",
+          "text": "More image options",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 262.0,
+            "w": 177.2,
+            "h": 24.0
+          },
+          "role": "scheme",
+          "tag": "select",
+          "text": "GPT MBR",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 216.3,
+            "y": 262.0,
+            "w": 177.2,
+            "h": 24.0
+          },
+          "role": "target",
+          "tag": "select",
+          "text": "UEFI (non-CSM) BIOS (or UEFI-CSM)",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 357.1,
+            "y": 266.9,
+            "w": 14.2,
+            "h": 14.2
+          },
+          "role": "help",
+          "tag": "button",
+          "text": "?",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 294.0,
+            "w": 365.1,
+            "h": 25.3
+          },
+          "role": "adv-drive-exp",
+          "tag": "button",
+          "text": "Show advanced drive properties",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 392.1,
+            "w": 365.1,
+            "h": 24.0
+          },
+          "role": "volume",
+          "tag": "input",
+          "text": "WINDOWS11_22H2",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 472.5,
+            "w": 365.1,
+            "h": 25.3
+          },
+          "role": "fmt-expander",
+          "tag": "button",
+          "text": "Hide advanced format options",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 36.9,
+            "y": 478.7,
+            "w": 134.4,
+            "h": 12.9
+          },
+          "role": "fmt-expander-txt",
+          "tag": "span",
+          "text": "Hide advanced format options",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 505.8,
+            "w": 365.1,
+            "h": 72.0
+          },
+          "role": "fmt-adv",
+          "tag": "div",
+          "text": "Quick format Create extended label and icon files Check device for bad blocks 1 ",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 34.6,
+            "y": 559.5,
+            "w": 12.4,
+            "h": 12.4
+          },
+          "role": "bad-chk",
+          "tag": "input",
+          "text": "on",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 260.3,
+            "y": 553.8,
+            "w": 133.3,
+            "h": 24.0
+          },
+          "role": "passes",
+          "tag": "select",
+          "text": "1 pass 2 passes 3 passes 4 passes",
+          "disabled": true,
+          "color": "#FFFFFF",
+          "background": "#1A1B1E"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 634.1,
+            "w": 365.1,
+            "h": 24.9
+          },
+          "role": "progress",
+          "tag": "div",
+          "text": "READY",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#232429"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.9,
+            "y": 634.5,
+            "w": 364.3,
+            "h": 24.0
+          },
+          "role": "progress-txt",
+          "tag": "div",
+          "text": "READY",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 31.5,
+            "y": 670.0,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-lang",
+          "tag": "button",
+          "text": "Language",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 53.7,
+            "y": 670.0,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-about",
+          "tag": "button",
+          "text": "About KalaBoot",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 76.0,
+            "y": 670.0,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-settings",
+          "tag": "button",
+          "text": "Settings",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 98.2,
+            "y": 670.0,
+            "w": 20.4,
+            "h": 20.4
+          },
+          "role": "icon-log",
+          "tag": "button",
+          "text": "Show the log",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 212.3,
+            "y": 667.8,
+            "w": 95.9,
+            "h": 24.9
+          },
+          "role": "start",
+          "tag": "button",
+          "text": "START",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        },
+        {
+          "rect_100pct": {
+            "x": 315.4,
+            "y": 667.8,
+            "w": 78.2,
+            "h": 24.9
+          },
+          "role": "cancel",
+          "tag": "button",
+          "text": "CANCEL",
+          "disabled": true,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 719.4,
+            "w": 354.1,
+            "h": 25.5
+          },
+          "role": "foot-path",
+          "tag": "div",
+          "text": "1 device found",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 354.6,
+            "y": 719.4,
+            "w": 67.0,
+            "h": 25.5
+          },
+          "role": "timer",
+          "tag": "div",
+          "text": "00:00:00",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 0.4,
+            "w": 421.1,
+            "h": 744.5
+          },
+          "role": "warn-overlay",
+          "tag": "div",
+          "text": "KalaBoot ✕ WARNING: ALL DATA ON DEVICE 'technical junaid USB (E:) [64 GB]' WILL ",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 354.3,
+            "y": 235.4,
+            "w": 19.5,
+            "h": 19.5
+          },
+          "role": "warn-close",
+          "tag": "button",
+          "text": "✕",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 89.1,
+            "y": 279.4,
+            "w": 282.1,
+            "h": 45.4
+          },
+          "role": "warn-text",
+          "tag": "p",
+          "text": "WARNING: ALL DATA ON DEVICE 'technical junaid USB (E:) [64 GB]' WILL BE DESTROYE",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 57.1,
+            "y": 337.7,
+            "w": 12.4,
+            "h": 12.4
+          },
+          "role": "warn-dont",
+          "tag": "input",
+          "text": "on",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 209.4,
+            "y": 363.9,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "warn-ok",
+          "tag": "button",
+          "text": "OK",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#C81E1E"
+        },
+        {
+          "rect_100pct": {
+            "x": 293.0,
+            "y": 363.9,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "warn-cancel",
+          "tag": "button",
+          "text": "Cancel",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        }
+      ],
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    },
+    {
+      "step": 9,
+      "title": "About · credits",
+      "png": "09-about-credits.png",
+      "png_size": [
+        558,
+        445
+      ],
+      "raw_capture_size": [
+        1306,
+        1041
+      ],
+      "scale_raw_to_100pct": 2.3405,
+      "frame_100pct_size": [
+        558,
+        445
+      ],
+      "rufus_dialog_size": "319x237 DLU = 558x444 px @100%",
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 69.6,
+            "y": 407.7,
+            "w": 83.7,
+            "h": 23.1
+          },
+          "role": "about-license",
+          "tag": "button",
+          "text": "License",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 459.3,
+            "y": 407.7,
+            "w": 83.7,
+            "h": 23.1
+          },
+          "role": "about-ok",
+          "tag": "button",
+          "text": "OK",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        }
+      ],
+      "expected_text": {
+        "blurb": "KalaBoot 1.0.0 — Bootable USB Creator — a free, open-source tool to create bootable USB drives. Released under the GNU General Public License v3. Copyright © 2026 KalaBoot contributors. Based on Rufus © 2011-2026 Pete Batard, GPLv3.",
+        "credits_first_lines": "KalaBoot is a 1:1 port of Rufus by Pete Batard to Rust: https://rufus.ie/ — GNU General Public License (GPL) v3 or later. UI redesign concept by Fahad Al-Riyami. KalaBoot interface by the KalaBoot project. KalaBoot crow mark by the KalaBoot project. Additional icons courtesy of Axialis Software. Boot record handling from ms-sys by Henrik Carlqvist. FreeDOS, libcdio, wimlib, Syslinux, Grub4DOS, GRUB 2, ReactOS, e2fsprogs, fat32format, ezxml, fmifs/Formatx, TestUSBDriveEject, System Informer, BusyBox/Bled, smartmontools, fdisk/gdisk, wget, KolibriOS, MD5/SHA1/SHA256/SHA512/PE256 credits; WinSCP, TortoiseSVN/TortoiseGit, ozone10 dark mode, tiny-regex-c.",
+        "buttons": [
+          "License",
+          "OK"
+        ],
+        "note": "About dialog has no per-element data-spec/data-role in the Figma source, so controls/spec_elements are empty for this screen; expected text above is copied verbatim from screenAbout() in index.html."
+      },
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    },
+    {
+      "step": 10,
+      "title": "Update Policy",
+      "png": "10-update-policy.png",
+      "png_size": [
+        502,
+        371
+      ],
+      "raw_capture_size": [
+        1176,
+        869
+      ],
+      "scale_raw_to_100pct": 2.3426,
+      "frame_100pct_size": [
+        502,
+        371
+      ],
+      "rufus_dialog_size": "287x198 DLU = 502x371 px @100%",
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [
+        {
+          "rect_100pct": {
+            "x": 75.1,
+            "y": 13.2,
+            "w": 411.5,
+            "h": 240.9
+          },
+          "spec": "Policy text · (79,15,413,248) @100%",
+          "tag": "div",
+          "text": "Check for updates KalaBoot can check online for a newer version. The check only asks whether a new release exists — no p",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 75.1,
+            "y": 265.3,
+            "w": 279.2,
+            "h": 92.2
+          },
+          "spec": "Settings card · modern rows, no groupbox",
+          "tag": "div",
+          "text": "Settings Check for updates Daily Weekly Monthly Never Include beta versions No Yes",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 362.8,
+            "y": 265.3,
+            "w": 123.8,
+            "h": 92.2
+          },
+          "spec": "Check-now card",
+          "tag": "div",
+          "text": "Check now Check Now Close",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        }
+      ],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 14.9,
+            "y": 13.2,
+            "w": 471.7,
+            "h": 240.9
+          },
+          "role": "update-main",
+          "tag": "div",
+          "text": "Check for updates KalaBoot can check online for a newer version. The check only ",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 75.1,
+            "y": 265.3,
+            "w": 411.5,
+            "h": 92.2
+          },
+          "role": "update-bottom",
+          "tag": "div",
+          "text": "Settings Check for updates Daily Weekly Monthly Never Include beta versions No Y",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 242.0,
+            "y": 293.4,
+            "w": 102.4,
+            "h": 23.1
+          },
+          "role": "update-freq",
+          "tag": "select",
+          "text": "Daily Weekly Monthly Never",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 242.0,
+            "y": 325.4,
+            "w": 102.4,
+            "h": 23.1
+          },
+          "role": "update-beta",
+          "tag": "select",
+          "text": "No Yes",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#1E1F23"
+        },
+        {
+          "rect_100pct": {
+            "x": 372.7,
+            "y": 293.4,
+            "w": 104.2,
+            "h": 23.1
+          },
+          "role": "update-check",
+          "tag": "button",
+          "text": "Check Now",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        },
+        {
+          "rect_100pct": {
+            "x": 372.7,
+            "y": 321.6,
+            "w": 104.2,
+            "h": 23.1
+          },
+          "role": "update-close",
+          "tag": "button",
+          "text": "Close",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        }
+      ],
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    },
+    {
+      "step": 11,
+      "title": "Log dialog",
+      "png": "11-log-dialog.png",
+      "png_size": [
+        422,
+        377
+      ],
+      "raw_capture_size": [
+        950,
+        849
+      ],
+      "scale_raw_to_100pct": 2.2512,
+      "frame_100pct_size": [
+        422,
+        377
+      ],
+      "rufus_dialog_size": "366x326 DLU = 641x611 px @100%",
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 0.4,
+            "w": 421.1,
+            "h": 53.7
+          },
+          "spec": "Header · crow tile + title + version chip",
+          "tag": "div",
+          "text": "KalaBoot Bootable USB Creator v1.0.0 — ▢ ✕",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 16.4,
+            "y": 70.2,
+            "w": 389.1,
+            "h": 262.3
+          },
+          "spec": "Dialog · Log",
+          "tag": "div",
+          "text": "Log ✕ KalaBoot 1.0.0 — Bootable USB Creator Device: USB Drive (32 GB) — SanDisk USB 3.2 (E:) Image: Win11_22H2_EnglishIn",
+          "color": "#FFFFFF",
+          "background": "#101012"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 350.2,
+            "w": 421.1,
+            "h": 26.0
+          },
+          "spec": "Status bar",
+          "tag": "div",
+          "text": "1 device found 00:01:42",
+          "color": "#C6C6CE",
+          "background": "#0A0A0B"
+        }
+      ],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 374.0,
+            "y": 79.5,
+            "w": 19.5,
+            "h": 19.5
+          },
+          "role": "dlg-close",
+          "tag": "button",
+          "text": "✕",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 28.4,
+            "y": 119.9,
+            "w": 365.1,
+            "h": 158.3
+          },
+          "role": "log-view",
+          "tag": "div",
+          "text": "KalaBoot 1.0.0 — Bootable USB Creator Device: USB Drive (32 GB) — SanDisk USB 3.",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#0A0A0B"
+        },
+        {
+          "rect_100pct": {
+            "x": 146.6,
+            "y": 299.1,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "log-clear",
+          "tag": "button",
+          "text": "Clear",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 231.0,
+            "y": 299.1,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "log-save",
+          "tag": "button",
+          "text": "Save",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 315.4,
+            "y": 299.1,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "log-close",
+          "tag": "button",
+          "text": "Close",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        }
+      ],
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    },
+    {
+      "step": 12,
+      "title": "New Version",
+      "png": "12-new-version.png",
+      "png_size": [
+        422,
+        393
+      ],
+      "raw_capture_size": [
+        950,
+        884
+      ],
+      "scale_raw_to_100pct": 2.2512,
+      "frame_100pct_size": [
+        422,
+        393
+      ],
+      "rufus_dialog_size": "384x268 DLU = 672x503 px @100%",
+      "frame_bg": "#0A0A0B",
+      "frame_text": "#FFFFFF",
+      "spec_elements": [
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 0.4,
+            "w": 421.1,
+            "h": 53.7
+          },
+          "spec": "Header · crow tile + title + version chip",
+          "tag": "div",
+          "text": "KalaBoot Bootable USB Creator v1.0.0 — ▢ ✕",
+          "color": "#FFFFFF",
+          "background": "#141416"
+        },
+        {
+          "rect_100pct": {
+            "x": 33.3,
+            "y": 85.7,
+            "w": 355.4,
+            "h": 246.7
+          },
+          "spec": "Dialog · New Version available",
+          "tag": "div",
+          "text": "A newer version of KalaBoot is available ✕ Your version 1.0.0 → Latest version 1.1.0 What is new in 1.1.0 Modern UI/UX o",
+          "color": "#FFFFFF",
+          "background": "#101012"
+        },
+        {
+          "rect_100pct": {
+            "x": 0.4,
+            "y": 365.8,
+            "w": 421.1,
+            "h": 26.0
+          },
+          "spec": "Status bar",
+          "tag": "div",
+          "text": "1 device found 00:00:00",
+          "color": "#C6C6CE",
+          "background": "#0A0A0B"
+        }
+      ],
+      "controls": [
+        {
+          "rect_100pct": {
+            "x": 357.1,
+            "y": 95.1,
+            "w": 19.5,
+            "h": 19.5
+          },
+          "role": "dlg-close",
+          "tag": "button",
+          "text": "✕",
+          "disabled": false,
+          "color": "#C6C6CE",
+          "background": "#000000"
+        },
+        {
+          "rect_100pct": {
+            "x": 214.1,
+            "y": 299.1,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "nv-later",
+          "tag": "button",
+          "text": "Later",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#26272C"
+        },
+        {
+          "rect_100pct": {
+            "x": 298.5,
+            "y": 299.1,
+            "w": 78.2,
+            "h": 24.0
+          },
+          "role": "nv-download",
+          "tag": "button",
+          "text": "Download",
+          "disabled": false,
+          "color": "#FFFFFF",
+          "background": "#0B6E2F"
+        }
+      ],
+      "height_note": "Measured @100% height is the Figma frame height, not a forced 719 px. Step 1 measures 422x617 (collapsed); the 719 px figure in the Figma notes is the app window incl. Status header. Step 2 is taller (763) because its advanced drive properties are open; step 8 is taller (746) because the Warning overlay is shown."
+    }
+  ]
+}

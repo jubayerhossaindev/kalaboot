@@ -75,7 +75,7 @@ impl Status {
     /// Fill fraction of the rectangular progress bar, 0.0–1.0.
     pub fn bar_fraction(&self) -> f32 {
         match self {
-            Status::Ready | Status::Verified | Status::Done => 1.0,
+            Status::Verified | Status::Done => 1.0,
             Status::Writing { percent } => (*percent / 100.0).clamp(0.0, 1.0),
             _ => 0.0,
         }
@@ -1240,7 +1240,7 @@ mod tests {
         assert_eq!(text, "Computing image checksums: 42.5%");
         // Other statuses are untouched.
         let (fraction, text) = progress_bar_view(&Status::Ready, 42.5);
-        assert!((fraction - 1.0).abs() < 0.001);
+        assert!((fraction - 0.0).abs() < 0.001);
         assert_eq!(text, "READY");
         let (fraction, text) = progress_bar_view(&Status::Writing { percent: 86.0 }, 42.5);
         assert!((fraction - 0.86).abs() < 0.001);

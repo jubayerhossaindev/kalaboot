@@ -26,15 +26,16 @@ use kalaboot_core::{
     IsoModeOptions, Progress, WueOptions as CoreWueOptions,
 };
 use windows::Win32::Foundation::{
-    GetLastError, BOOL, COLORREF, FALSE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, SIZE, TRUE, WPARAM,
+    GetLastError, BOOL, COLORREF, FALSE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, TRUE,
+    WPARAM,
 };
 use windows::Win32::Globalization::GetUserDefaultLCID;
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, Ellipse,
     EndPaint, FillRect, GetStockObject, GetTextExtentPoint32W, IntersectClipRect, InvalidateRect,
-    LineTo, MoveToEx, Polygon, RestoreDC, SaveDC, SelectObject, SetBkMode, SetTextColor, DT_CENTER,
-    DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT, HOLLOW_BRUSH, PAINTSTRUCT, PS_SOLID,
-    TRANSPARENT,
+    LineTo, MapWindowPoints, MoveToEx, Polygon, RestoreDC, SaveDC, SelectObject, SetBkMode,
+    SetTextColor, DT_CENTER, DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT, HOLLOW_BRUSH,
+    PAINTSTRUCT, PS_SOLID, TRANSPARENT,
 };
 use windows::Win32::System::Registry::{
     RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
@@ -50,18 +51,18 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetDlgItem,
-    GetMessageW, GetWindowLongPtrW, GetWindowPlacement, IsDialogMessageW, KillTimer, LoadCursorW,
-    LoadIconW, PostMessageW, RegisterClassExW, SendMessageW, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TranslateMessage, BS_AUTOCHECKBOX, BS_FLAT, BS_OWNERDRAW,
-    BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_RESETCONTENT, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
-    ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_READONLY, GWL_EXSTYLE, HMENU,
-    IDC_ARROW, IDI_APPLICATION, MSG, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWDEFAULT, SW_SHOWMAXIMIZED, WINDOWPLACEMENT,
+    GetMessageW, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, IsDialogMessageW, KillTimer,
+    LoadCursorW, LoadIconW, PostMessageW, RegisterClassExW, SendMessageW, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, BS_AUTOCHECKBOX, BS_FLAT,
+    BS_OWNERDRAW, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_RESETCONTENT, CS_HREDRAW, CS_VREDRAW,
+    CW_USEDEFAULT, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_READONLY, GWL_EXSTYLE,
+    HMENU, IDC_ARROW, IDI_APPLICATION, MSG, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWDEFAULT, SW_SHOWMAXIMIZED, WINDOWPLACEMENT,
     WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
     WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND,
     WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT, WM_SETFONT, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
-    WS_CLIPSIBLINGS, WS_EX_LAYOUTRTL, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
-    WS_VISIBLE,
+    WS_CLIPSIBLINGS, WS_DISABLED, WS_EX_LAYOUTRTL, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED,
+    WS_SYSMENU, WS_VISIBLE,
 };
 
 use crate::darkmode_ext;
@@ -284,6 +285,7 @@ const WIN_H: i32 = FOOTER_Y + 14 + BOTTOM_MARGIN + NONCLIENT_H;
 // Shared state
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Copy)]
 struct Handles {
     device: HWND,
     boot: HWND,
@@ -1918,6 +1920,42 @@ fn fitted_layout(danger: bool) -> (i32, i32) {
     (desired - shrink, LOG_H - shrink)
 }
 
+/// Whether `ctl` already sits at the given parent-client rect
+/// (`x`/`y`/`w`/`h` in physical pixels).
+///
+/// `layout_dynamic` skips the `SetWindowPos` when this is true:
+/// re-asserting an unchanged rect on a visible window blocks the UI
+/// thread — the call never returns (Wine: it waits inside
+/// `NtUserSetWindowPos` for a server reply that never comes; on
+/// real Windows the same call path is what froze the 449df7a build
+/// at startup, empty window, Not Responding). The pre-redesign
+/// layout only moved the bottom half and never re-placed the top
+/// controls, so it never hit this. The visual result is identical —
+/// the control is already where it belongs — and a real move (danger
+/// toggle, DPI change) still goes through because the rects differ
+/// then. `false` on any query failure, so a control we cannot read
+/// is always (re)placed.
+fn rect_matches(ctl: HWND, parent: HWND, x: i32, y: i32, w: i32, h: i32) -> bool {
+    let mut r = RECT::default();
+    if unsafe { GetWindowRect(ctl, &mut r) }.is_err() {
+        return false;
+    }
+    let mut pts = [
+        POINT {
+            x: r.left,
+            y: r.top,
+        },
+        POINT {
+            x: r.right,
+            y: r.bottom,
+        },
+    ];
+    unsafe {
+        MapWindowPoints(HWND::default(), parent, &mut pts);
+    }
+    pts[0].x == x && pts[0].y == y && pts[1].x - pts[0].x == w && pts[1].y - pts[0].y == h
+}
+
 /// Reposition the whole window (and its height) when the danger
 /// panel appears/disappears, and on DPI change — every control is
 /// placed from the layout constants, so `create_controls` and this
@@ -1936,8 +1974,20 @@ fn layout_dynamic() {
     // The log absorbed `shrink` px of the work-area fit, so the
     // status line and footer sit that much higher too.
     let shrink = (WIN_H + shift) - outer_h;
-    let g = app_lock();
-    let Some(hd) = g.handles.as_ref() else { return };
+    // Copy the handles out and release the lock BEFORE any Win32
+    // call: every `SetWindowPos` below sends messages synchronously
+    // to the controls, and a re-entrant handler that locks `App`
+    // would deadlock the UI thread on the very lock this function
+    // used to hold (the ecf7aa0 WM_CREATE deadlock, reached here
+    // through `update_ui` instead of creation). `Handles` is plain
+    // HWNDs, so the copy is cheap and the controls outlive the call.
+    let hd = {
+        let g = app_lock();
+        let Some(hd) = g.handles.as_ref() else {
+            return;
+        };
+        *hd
+    };
     // Place a control at its 96-DPI rect, edge-consistent at
     // fractional DPI (layout audit P2-7): `sxw` keeps the right
     // margin from drifting by rounding, like `ctl` does at creation.
@@ -1945,14 +1995,20 @@ fn layout_dynamic() {
     // call moved the bottom controls to x=0 and they piled on top of
     // each other — START vanished under CANCEL. Every rect here is
     // explicit, so that bug cannot come back.)
-    let place = |hwnd: HWND, x: i32, y: i32, w: i32, h: i32| unsafe {
+    // A control already at its target rect is skipped (see
+    // `rect_matches`): no synchronous `SetWindowPos`, no hang.
+    let place = |ctl: HWND, x: i32, y: i32, w: i32, h: i32| unsafe {
+        let (tx, ty, tw, th) = (sx(x), sx(y), sxw(x, w), sxw(y, h));
+        if rect_matches(ctl, hwnd, tx, ty, tw, th) {
+            return;
+        }
         let _ = SetWindowPos(
-            hwnd,
+            ctl,
             HWND::default(),
-            sx(x),
-            sx(y),
-            sxw(x, w),
-            sxw(y, h),
+            tx,
+            ty,
+            tw,
+            th,
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
     };
@@ -1966,14 +2022,18 @@ fn layout_dynamic() {
     let cancel_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 31 + 79, dpi);
     let select_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 28 + 79, dpi);
     let hash_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 115 + 26, dpi);
-    let place_anchored = |hwnd: HWND, x_px: i32, lx: i32, y: i32, w: i32, h: i32| unsafe {
+    let place_anchored = |ctl: HWND, x_px: i32, lx: i32, y: i32, w: i32, h: i32| unsafe {
+        let (ty, tw, th) = (sx(y), sxw(lx, w), sxw(y, h));
+        if rect_matches(ctl, hwnd, x_px, ty, tw, th) {
+            return;
+        }
         let _ = SetWindowPos(
-            hwnd,
+            ctl,
             HWND::default(),
             x_px,
-            sx(y),
-            sxw(lx, w),
-            sxw(y, h),
+            ty,
+            tw,
+            th,
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
     };
@@ -2048,15 +2108,25 @@ fn layout_dynamic() {
     place(hd.footer, 14, FOOTER_Y + shift - shrink, 378, 14);
     unsafe {
         let _ = ShowWindow(hd.danger, if danger { SW_SHOW } else { SW_HIDE });
-        let _ = SetWindowPos(
-            hwnd,
-            HWND::default(),
-            0,
-            0,
-            sx(WIN_W),
-            sx(outer_h),
-            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-        );
+        // Resize the main window only when its outer size actually
+        // differs (same rule as `rect_matches` above — a redundant
+        // resize of a visible window is a synchronous round-trip
+        // that can block the UI thread).
+        let mut wr = RECT::default();
+        let size_matches = GetWindowRect(hwnd, &mut wr).is_ok()
+            && wr.right - wr.left == sx(WIN_W)
+            && wr.bottom - wr.top == sx(outer_h);
+        if !size_matches {
+            let _ = SetWindowPos(
+                hwnd,
+                HWND::default(),
+                0,
+                0,
+                sx(WIN_W),
+                sx(outer_h),
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
         let _ = InvalidateRect(hwnd, None, TRUE);
     }
 }
@@ -2736,10 +2806,16 @@ fn create_controls(
         0,
         font,
     );
+    // Partition / Target — EMPTY and DISABLED at creation (Figma
+    // D-04: with no device Rufus shows them empty and disabled —
+    // never pre-filled with GPT/MBR or UEFI/BIOS/CSM). `update_ui`
+    // restores the items via `ensure_combo_items` and re-syncs the
+    // selection as soon as a device appears, and its enable rules
+    // re-enable them then; creation must not show a guess.
     let partition = ctl(
         "COMBOBOX",
         "",
-        CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
+        CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP | WS_DISABLED.0 as i32,
         m,
         PART_Y,
         168,
@@ -2748,13 +2824,10 @@ fn create_controls(
         ID_PARTITION,
         font,
     );
-    combo_add(partition, PartitionScheme::Gpt.label());
-    combo_add(partition, PartitionScheme::Mbr.label());
-    combo_set(partition, 0);
     let target = ctl(
         "COMBOBOX",
         "",
-        CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
+        CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP | WS_DISABLED.0 as i32,
         224,
         PART_Y,
         168,
@@ -2763,10 +2836,6 @@ fn create_controls(
         ID_TARGET,
         font,
     );
-    combo_add(target, TargetSystem::UefiNonCsm.label());
-    combo_add(target, TargetSystem::Bios.label());
-    combo_add(target, TargetSystem::UefiCsm.label());
-    combo_set(target, 0);
     crate::startup::startup_log("create_controls: partition/target done");
 
     let adv_drive = ctl(
@@ -2826,10 +2895,16 @@ fn create_controls(
         0,
         font,
     );
+    // Volume label — EMPTY and DISABLED at creation: the old
+    // hard-coded "WINDOWS11_23H2" was a guess shown before any ISO
+    // was picked. The real label comes from the ISO (PVD volume id,
+    // else file stem — see the ISO-analysed handler) once one is
+    // chosen; with no device/ISO the edit stays empty, and
+    // `update_ui` re-enables it when a device appears.
     let volume_label = ctl(
         "EDIT",
-        "WINDOWS11_23H2",
-        ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ST_TABSTOP,
+        "",
+        ES_LEFT | ES_AUTOHSCROLL | ST_BORDER | ST_TABSTOP | WS_DISABLED.0 as i32,
         m,
         VOL_Y,
         w,
@@ -2864,10 +2939,14 @@ fn create_controls(
         0,
         font,
     );
+    // File system / Cluster — EMPTY and DISABLED at creation, same
+    // rule as Partition / Target above (never pre-filled NTFS/FAT32
+    // or a cluster size with no device); `update_ui` restores them
+    // when a device appears.
     let file_system = ctl(
         "COMBOBOX",
         "",
-        CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
+        CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP | WS_DISABLED.0 as i32,
         m,
         FS_Y,
         168,
@@ -2876,14 +2955,11 @@ fn create_controls(
         ID_FILE_SYSTEM,
         font,
     );
-    combo_add(file_system, FileSystem::Ntfs.label());
-    combo_add(file_system, FileSystem::Fat32.label());
-    combo_set(file_system, 0);
     crate::startup::startup_log("create_controls: file system done");
     let cluster = ctl(
         "COMBOBOX",
         "",
-        CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
+        CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP | WS_DISABLED.0 as i32,
         224,
         FS_Y,
         168,
@@ -2892,19 +2968,6 @@ fn create_controls(
         ID_CLUSTER,
         font,
     );
-    // Cluster sizes — same order as `ClusterSize::label()` / `update_ui`.
-    for size in [
-        ClusterSize::Default4096,
-        ClusterSize::Bytes512,
-        ClusterSize::Bytes1024,
-        ClusterSize::Bytes2048,
-        ClusterSize::Bytes8192,
-        ClusterSize::Bytes16384,
-        ClusterSize::Bytes32768,
-    ] {
-        combo_add(cluster, size.label());
-    }
-    combo_set(cluster, 0);
     crate::startup::startup_log("create_controls: cluster done");
 
     let adv_format = ctl(
@@ -3132,7 +3195,7 @@ fn create_controls(
         ID_LOG,
         font_mono,
     );
-    let status_line_ctl = ctl(
+    let status_line = ctl(
         "STATIC",
         "0 devices found • 00:00:00",
         ST_LEFT,
@@ -3180,7 +3243,7 @@ fn create_controls(
         start,
         cancel,
         log,
-        status_line: status_line_ctl,
+        status_line,
         footer,
         section_drive,
         section_format,
@@ -3657,7 +3720,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 g.bg_brush = CreateSolidBrush(COLORREF(colorref(g.theme.bg)));
                 g.field_brush = CreateSolidBrush(COLORREF(colorref(g.theme.field)));
                 g.danger_brush = CreateSolidBrush(COLORREF(colorref(g.theme.danger)));
-                g.state.format.volume_label = "WINDOWS11_23H2".to_string();
+                g.state.format.volume_label = String::new();
                 (
                     (
                         g.font,
@@ -4567,9 +4630,15 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 disks.len()
             ));
             apply_disks(disks);
+            // Startup checkpoint (startup-hang fix): if a later
+            // build freezes again, a log that stops after "disk
+            // refresh finished" but before this line pins the hang
+            // inside `apply_disks` / `update_ui` / `layout_dynamic`.
+            crate::startup::startup_log("disks applied");
             LRESULT(0)
         }
         WM_APP_STARTUP_CHECKS => {
+            crate::startup::startup_log("startup checks running");
             // Runs after the main window is shown (posted from
             // WM_CREATE): the admin warning and the first-run update
             // policy dialog appear OVER the visible main window
@@ -4605,6 +4674,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 let select_btn = unsafe { GetDlgItem(hwnd, ID_SELECT as i32) }.unwrap_or_default();
                 let _ = crate::dialogs_ext::set_update_check(hwnd, select_btn, &theme, lang);
             }
+            crate::startup::startup_log("startup checks done");
             LRESULT(0)
         }
         crate::dialogs_ext::WM_APP_FIDO_READY => {

@@ -10,9 +10,11 @@
 #   2. release build — kalaboot.exe (GUI) + kalaboot-cli.exe
 #   3. CLI smoke test — `list` (read-only) — কোনো disk-এ লেখা হয় না
 #   4. GUI smoke test — kalaboot.exe চালু করে প্রসেস বেঁচে আছে কিনা
-#      দেখা হয় (headless runner-এ window দেখা যায় না, শুধু launch
-#      প্রমাণ হয়) — তারপর প্রসেস থামিয়ে দেওয়া হয়
+#      দেখা হয় — তারপর প্রসেস থামিয়ে দেওয়া হয়
 #   5. binary size check — লক্ষ্য < 10 MB
+#   6. GUI screenshot — আসল main window-এর screenshot নেওয়া হয়
+#      (gui-screenshot-*.png, artifact হিসেবে upload হয়), যাতে UI
+#      Figma design-এর সঙ্গে side-by-side মিলিয়ে যাচাই করা যায়।
 #
 # এই workflow যা যাচাই করে না (স্পষ্ট সীমা):
 #   - আসল USB-তে লেখা / real-disk write — runner-এ কোনো test USB নেই,
@@ -97,6 +99,29 @@ jobs:
           .\target\release\kalaboot-cli.exe --help
           .\target\release\kalaboot-cli.exe list
 
+      # pywinauto UI screenshot run — 12টা screen ঘুরে screenshot নেয়
+      # (scripts/ui-screenshot-test.py)। এই step-ই GUI launch করা
+      # step-গুলোর মধ্যে FIRST হতে হবে: first-run update-policy dialog
+      # runner-এ একবারই আসে (dismiss-এর পর registry-তে UpdateInterval
+      # save হয়ে যায়), তাই pywinauto-কে প্রথম সুযোগ দিতে হয় — নইলে
+      # নিচের PowerShell step-এর Enter dismiss সেটা খেয়ে ফেলত।
+      # কিছু screen (WUE / wrong-disk / ISO verify / warning dialog)
+      # USB + ISO + write flow ছাড়া খোলে না — script সেগুলো SKIP +
+      # log করে, step fail করে না। শুধু main window না খুললেই fail।
+      - name: UI screenshots via pywinauto (12 screens)
+        shell: pwsh
+        run: |
+          python -m pip install pywinauto
+          python scripts/ui-screenshot-test.py --exe target/release/kalaboot.exe --out-dir ui-screenshots
+
+      - name: Upload pywinauto UI screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: kalaboot-ui-screenshots-pywinauto
+          path: ui-screenshots/
+          retention-days: 7
+
       - name: GUI launch smoke test
         shell: pwsh
         run: |
@@ -111,6 +136,45 @@ jobs:
           Stop-Process -Id $proc.Id -Force
           Write-Host "GUI process stopped."
 
+      # Screenshot the real main window on the runner, so the UI can
+      # be compared side-by-side with the Figma design (Step 1) after
+      # the run: the PNGs are uploaded as artifacts below.
+      - name: GUI screenshot (main window)
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath .\target\release\kalaboot.exe -PassThru
+          Write-Host ("Started kalaboot.exe, PID {0}" -f $proc.Id)
+          Start-Sleep -Seconds 8
+          $proc.Refresh()
+          if ($proc.HasExited) { throw "kalaboot.exe exited before screenshot" }
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms
+          function Save-Screenshot([string]$Name) {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $g.Dispose()
+            $path = Join-Path $env:GITHUB_WORKSPACE $Name
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host ("Screenshot saved: {0}" -f $path)
+          }
+          Save-Screenshot 'gui-screenshot-01.png'
+          # Dismiss a first-run modal dialog (update policy / admin
+          # warning) if one is on top, then capture the main window.
+          try {
+            $ws = New-Object -ComObject WScript.Shell
+            $ws.AppActivate($proc.Id) | Out-Null
+            Start-Sleep -Seconds 1
+            $ws.SendKeys('{ENTER}')
+            Start-Sleep -Seconds 3
+          } catch { Write-Host "No dialog to dismiss (or SendKeys failed): $_" }
+          $proc.Refresh()
+          if (-not $proc.HasExited) { Save-Screenshot 'gui-screenshot-02.png' }
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          Write-Host "GUI screenshot step done."
+
       - name: Upload binaries (for manual inspection)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -118,4 +182,6 @@ jobs:
           path: |
             target/release/kalaboot.exe
             target/release/kalaboot-cli.exe
+            gui-screenshot-01.png
+            gui-screenshot-02.png
           retention-days: 7
