@@ -162,7 +162,8 @@ def close_dialog(win, name: str) -> bool:
     """Dialog বন্ধ করে: প্রথমে Escape, তারপর .close(), শেষে Alt+F4।
     কোনোভাবেই exception ছোড়ে না।"""
     try:
-        win.type_keys("{ESC}", set_focus=True)
+        win.set_focus()
+        win.type_keys("{ESC}")
     except Exception as exc:  # noqa: BLE001
         log(f"{name}: ESC failed ({exc})")
     if window_gone(win, timeout=5):
@@ -174,7 +175,8 @@ def close_dialog(win, name: str) -> bool:
     if window_gone(win, timeout=5):
         return True
     try:
-        win.type_keys("%{F4}", set_focus=True)
+        win.set_focus()
+        win.type_keys("%{F4}")
     except Exception as exc:  # noqa: BLE001
         log(f"{name}: Alt+F4 failed ({exc})")
     return window_gone(win, timeout=5)
