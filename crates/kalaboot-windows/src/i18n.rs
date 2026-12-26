@@ -245,6 +245,15 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         (Lang::Bn, "checksum_note") => {
             "ISO যাচাই করার সময় চারটি চেকসামই একবারে হিসাব করা হয়।"
         }
+        // D-20 (Figma Step 5 / Rufus `IDD_HASH`): SHA-512 is off by
+        // default in Rufus; this is the hint its box shows instead
+        // of a value. Exact wording from the Figma Step 5 capture.
+        (Lang::En, "checksum_sha512_hint") => {
+            "Use <Alt>-<H> (in the main application window) to enable."
+        }
+        (Lang::Bn, "checksum_sha512_hint") => {
+            "চালু করতে মূল অ্যাপ উইন্ডোতে <Alt>-<H> চাপুন।"
+        }
         // -- Settings dialog ----------------------------------------------
         (Lang::En, "settings_title") => "Settings — KalaBoot",
         (Lang::Bn, "settings_title") => "সেটিংস — KalaBoot",
@@ -716,6 +725,7 @@ pub const ALL_KEYS: &[&str] = &[
     "copy_copied",
     "copy_copied_note",
     "checksum_note",
+    "checksum_sha512_hint",
     "settings_title",
     "settings_theme",
     "settings_language",

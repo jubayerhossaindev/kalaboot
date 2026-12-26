@@ -47,7 +47,7 @@ use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Controls::{BCN_DROPDOWN, NMHDR};
 use windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, IsWindowEnabled, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    EnableWindow, IsWindowEnabled, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_H,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetDlgItem,
@@ -60,9 +60,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWDEFAULT, SW_SHOWMAXIMIZED, WINDOWPLACEMENT,
     WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
     WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND,
-    WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT, WM_SETFONT, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
-    WS_CLIPSIBLINGS, WS_DISABLED, WS_EX_LAYOUTRTL, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED,
-    WS_SYSMENU, WS_VISIBLE,
+    WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT, WM_SETFONT, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW,
+    WS_CAPTION, WS_CHILD, WS_CLIPSIBLINGS, WS_DISABLED, WS_EX_LAYOUTRTL, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE,
 };
 
 use crate::darkmode_ext;
@@ -147,6 +147,10 @@ const ID_SECTION_DRIVE: u32 = 133;
 const ID_SECTION_FORMAT: u32 = 134;
 const ID_SECTION_STATUS: u32 = 135;
 const ID_HASH_BTN: u32 = 136;
+/// "?" help button next to Target system (Figma spec (357, 218, 14,
+/// 14); S10): explains UEFI / BIOS / CSM. It floats over the right
+/// end of the target combo, like Rufus's help button.
+const ID_TARGET_HELP: u32 = 137;
 
 const WM_APP_PROGRESS: u32 = WM_APP + 1;
 const WM_APP_VERIFY_PROGRESS: u32 = WM_APP + 2;
@@ -237,35 +241,83 @@ const HEADER_SEP_Y: i32 = 44;
 /// also takes `shift` (−DANGER_SLOT when the danger panel is
 /// hidden); the log shrink is subtracted from the status line and
 /// footer as well (see `fitted_layout`).
-const SECTION_DRIVE_Y: i32 = 48;
-const DEVICE_LABEL_Y: i32 = 70;
-const DEVICE_Y: i32 = 87;
-const BOOT_LABEL_Y: i32 = 112;
-const BOOT_Y: i32 = 129;
-const IMAGE_LABEL_Y: i32 = 154;
-const IMAGE_Y: i32 = 171;
-const PART_LABEL_Y: i32 = 196;
-const PART_Y: i32 = 213;
-const ADV_DRIVE_Y: i32 = 238;
-const ADV_INFO_Y: i32 = 259;
-const SECTION_FORMAT_Y: i32 = 278;
-const VOL_LABEL_Y: i32 = 300;
-const VOL_Y: i32 = 317;
-const FS_LABEL_Y: i32 = 342;
-const FS_Y: i32 = 359;
-const ADV_FORMAT_Y: i32 = 384;
-const QUICK_Y: i32 = 409;
-const EXTENDED_Y: i32 = 428;
-const BAD_Y: i32 = 447;
-const SECTION_STATUS_Y: i32 = 472;
-const VERIFY_Y: i32 = 492;
-const DANGER_Y: i32 = 512;
-const PROGRESS_Y: i32 = 560;
-const START_Y: i32 = 581;
-const ICON_ROW_Y: i32 = 602;
-const LOG_Y: i32 = 628;
-const STATUS_Y: i32 = 648;
+///
+/// Figma step 1 (`docs/ui-reference/spec.json`) is the target for
+/// the collapsed, no-ISO, format-closed state: section headers at
+/// 66 / 293 / 471, Device 117, Boot 165, Partition/Target 214,
+/// adv-drive 246, Volume 344, FS/Cluster 391, adv-format 424,
+/// progress 506, START/CLOSE + icons 539, footer band 591. The app
+/// cannot hit every Figma y exactly: its client is 15 px taller
+/// than Figma's 617 px frame (it carries a status line + a version
+/// footer where Figma has one footer band), and the window height
+/// is fixed at 719/671 — so the collapsed footer lands at 616
+/// (+25) and the status line at 590 (≈ Figma's footer, +1).
+/// Two rows exist only when something is open, and shift everything
+/// below them (see `IMAGE_SLOT` / `FMT_SLOT`): the Image option row
+/// (Windows ISO only, S1) and the three advanced-format rows (S2).
+const SECTION_DRIVE_Y: i32 = 66;
+const DEVICE_LABEL_Y: i32 = 97;
+const DEVICE_Y: i32 = 117;
+const BOOT_LABEL_Y: i32 = 145;
+const BOOT_Y: i32 = 165;
+/// Image option row — only placed (and shown) when a Windows ISO is
+/// chosen (S1); otherwise hidden and the partition row moves up by
+/// `IMAGE_SLOT`. Label 17 + gap 3 + combo 24 + gap 5.
+const IMAGE_LABEL_Y: i32 = 194;
+const IMAGE_Y: i32 = 214;
+const PART_LABEL_Y: i32 = 194;
+const PART_Y: i32 = 214;
+const ADV_DRIVE_Y: i32 = 246;
+const ADV_INFO_Y: i32 = 271;
+const SECTION_FORMAT_Y: i32 = 293;
+const VOL_LABEL_Y: i32 = 324;
+const VOL_Y: i32 = 344;
+const FS_LABEL_Y: i32 = 371;
+const FS_Y: i32 = 391;
+const ADV_FORMAT_Y: i32 = 424;
+/// Advanced-format rows — only placed (and shown) when the section
+/// is open (S2, default closed). Expander ends 448, first row at
+/// 452; the Status header then sits at `BAD_Y + 19 + 6`.
+const QUICK_Y: i32 = 452;
+const EXTENDED_Y: i32 = 471;
+const BAD_Y: i32 = 490;
+const SECTION_STATUS_Y: i32 = 471;
+const VERIFY_Y: i32 = 491;
+const DANGER_Y: i32 = 511;
+/// Progress 558: collapsed 510 vs Figma 506 (+4 — the danger panel
+/// + verify line above it leave no room for 506 without a 1 px
+///   section gap, so the danger→progress gap is 3 px, not 4).
+const PROGRESS_Y: i32 = 558;
+/// START/icons 586: collapsed 538 vs Figma START 539 (−1) and icons
+/// 542 (−4). Progress is 24 px (Figma 25) and START/CLOSE 25 px
+/// (Figma 25) — the old 17/19 px sizes were Rufus parity, Figma wins.
+const START_Y: i32 = 586;
+/// Icon row shares the START/CLOSE row (Figma: icons and buttons on
+/// one row at 539 collapsed), it is not a row below them.
+const ICON_ROW_Y: i32 = 586;
+/// Inline one-line log pane (S7/D-14): hidden — Figma step 1 has no
+/// inline log (the log lives in its own dialog, step 11) and the
+/// empty bordered box it left under the icon row was the single
+/// most visible Figma gap. The control is still created (its rect
+/// is kept in the chain so a future re-show is sane) and `log_line`
+/// still writes to it; the Log dialog reads `log_lines`.
+const LOG_Y: i32 = 620;
+const STATUS_Y: i32 = 640;
 const FOOTER_Y: i32 = 664;
+/// Height the Image option row adds when a Windows ISO is chosen:
+/// the partition row moves from 194 to 243 (image label 194, image
+/// combo 214–238, partition label 243). Everything from the
+/// partition row down shifts by this, and the window grows by it.
+const IMAGE_SLOT: i32 = 49;
+/// Height the three advanced-format rows add when open: the Status
+/// header moves from 471 to `BAD_Y + 19 + 6` (515). Everything from
+/// the Status header down shifts by this, and the window grows by
+/// it. Combined with `IMAGE_SLOT` the window can reach 719 + 49 +
+/// 44 = 812 px on a 768 px screen — past the ~728 px work area, so
+/// the footer hides until the user closes an expander or drags the
+/// window up (same overflow the old code already accepted on short
+/// screens; see `fitted_layout`).
+const FMT_SLOT: i32 = 44;
 /// Header text rects — title −22 px (was −24: the −24 font's line box
 /// overflowed its 26 px static, so the title glyphs sat on the
 /// subtitle). The title starts at y=0 and the subtitle at y=24 with
@@ -294,6 +346,9 @@ struct Handles {
     image_option: HWND,
     partition: HWND,
     target: HWND,
+    /// "?" help button floating over the right end of the target
+    /// combo (S10, Figma spec (357, 218, 14, 14)).
+    target_help: HWND,
     adv_drive: HWND,
     adv_drive_info: HWND,
     volume_label: HWND,
@@ -375,9 +430,29 @@ struct App {
     /// shown once this session — it must not pop up again (e.g. after
     /// the window is recreated), one session = one warning.
     admin_warning_shown: bool,
+    /// Extra hashes (SHA-512) — Rufus `IDD_HASH` / MSG_312: off by
+    /// default, enabled with <Alt>-<H> in the main window. The core
+    /// always computes SHA-512 once an ISO is verified, but the
+    /// Checksum dialog only shows the value while this is set —
+    /// otherwise its SHA-512 box shows the "Use <Alt>-<H> …" hint
+    /// (`checksum_sha512_hint`). Session-only, not persisted.
+    extra_hashes: bool,
     danger_visible: bool,
     adv_drive_open: bool,
+    /// Advanced format options start COLLAPSED (S2, Figma step 1):
+    /// the three checkboxes only appear from the "Show advanced
+    /// format options" button. (Was `true` — the old build opened
+    /// with Quick format / extended label / bad blocks visible.)
     adv_format_open: bool,
+    /// "No new version" note (D-18): set when an update check comes
+    /// back up-to-date, shown in the status line (not just the log)
+    /// until the user picks an ISO, refreshes devices, starts a
+    /// write, or 120 s pass. Empty = no note.
+    update_note: String,
+    /// `started`-relative seconds when `update_note` was set (for
+    /// the 120 s expiry — the note must not hide the device count
+    /// forever).
+    update_note_elapsed: u64,
     /// Hover state for the owner-drawn START/CANCEL buttons
     /// (interaction V-13): set by the hover subclass proc
     /// (`hover_subclass_proc`), read by `WM_DRAWITEM`.
@@ -451,9 +526,12 @@ impl App {
             log_lines: Vec::new(),
             started: Instant::now(),
             admin_warning_shown: false,
+            extra_hashes: false,
             danger_visible: false,
             adv_drive_open: false,
-            adv_format_open: true,
+            adv_format_open: false,
+            update_note: String::new(),
+            update_note_elapsed: 0,
             hover_start: false,
             hover_cancel: false,
             last_ui_snapshot: None,
@@ -591,6 +669,20 @@ fn combo_count(hwnd: HWND) -> i32 {
     unsafe { SendMessageW(hwnd, CB_GETCOUNT, WPARAM(0), LPARAM(0)).0 as i32 }
 }
 
+/// Section-header label with its Figma number badge (S3): "① Drive
+/// Properties" / "② Format Options" / "③ Status". The circled digits
+/// (U+2460…) are not in Segoe UI itself — Win32 font linking falls
+/// back to Segoe UI Symbol, which carries them; the same mechanism
+/// already renders the ⓘ / ⚙ icon glyphs (U+24D8, same enclosed
+/// block), so a missing-glyph box is not expected. Bengali headers
+/// fall back to Nirmala UI for the text and Segoe UI Symbol for the
+/// badge. Single source of truth — `create_controls` and the
+/// `WM_PAINT` divider measurement must use the same string, or the
+/// divider would start under the badge instead of after the text.
+fn section_header_label(lang: Lang, key: &str, badge: char) -> String {
+    format!("{badge} {}", t(lang, key))
+}
+
 /// Text of combo-box item `index`, or an empty string. Labels are
 /// short (the longest is the ISO file name, ~200 chars), so a fixed
 /// 512-char buffer is plenty — no length query needed.
@@ -714,7 +806,10 @@ fn register_theme() {
 }
 
 /// Open the Checksum dialog for the current ISO (the `#` button and
-/// the info button share this — video D-07).
+/// the info button share this — video D-07). SHA-512 is only passed
+/// through while `extra_hashes` is set (<Alt>-<H> in the main
+/// window); otherwise an empty SHA-512 makes the dialog show the
+/// "Use <Alt>-<H> …" hint instead of a value (Rufus `IDD_HASH`).
 fn show_checksums_for_current_iso(hwnd: HWND) {
     let (theme, sums) = {
         let g = app_lock();
@@ -722,7 +817,11 @@ fn show_checksums_for_current_iso(hwnd: HWND) {
             md5: c.md5.clone(),
             sha1: c.sha1.clone(),
             sha256: c.sha256.clone(),
-            sha512: c.sha512.clone(),
+            sha512: if g.extra_hashes {
+                c.sha512.clone()
+            } else {
+                String::new()
+            },
         });
         (g.theme, sums)
     };
@@ -872,6 +971,7 @@ fn rebuild_fonts(hwnd: HWND) {
             (hd.image_option, font),
             (hd.partition, font),
             (hd.target, font),
+            (hd.target_help, font),
             (hd.adv_drive, font),
             (hd.adv_drive_info, font),
             (hd.volume_label, font),
@@ -1043,6 +1143,8 @@ fn apply_disks(disks: Vec<Disk>) {
     let mut g = app_lock();
     g.core_disks = disks;
     g.state.disks = views;
+    // D-18: a changed device list replaces the update note.
+    g.update_note.clear();
     // Keep the selection if the disk is still there.
     if let Some(sel) = g.state.selected_disk {
         if sel >= g.state.disks.len() {
@@ -1225,6 +1327,8 @@ fn start_verify(hwnd: HWND, path: PathBuf) {
 // ---------------------------------------------------------------------------
 
 fn on_start_clicked(hwnd: HWND) {
+    // D-18: a write replaces the update note.
+    app_lock().update_note.clear();
     let (disk_view, iso_path, write_mode, file_system) = {
         let g = app_lock();
         if !g.state.start_enabled() {
@@ -1907,13 +2011,17 @@ fn shrink_for(desired: i32, avail: i32) -> i32 {
 
 /// Outer height (96-DPI px) + log height the layout wants right now,
 /// after shrinking the log just enough for the window to fit the
-/// work area. On the user's 1366×768 screen the work area is ~728 px
-/// and the full layout (719 px) needs no shrink; on a shorter work
-/// area the log gives up to LOG_H − LOG_MIN_H px before the window
-/// itself would have to clip.
-fn fitted_layout(danger: bool) -> (i32, i32) {
-    let shift = if danger { 0 } else { -DANGER_SLOT };
-    let desired = WIN_H + shift;
+/// work area. `desired` already includes every shift the caller
+/// computed (danger slot, image row, open format rows — see
+/// `layout_dynamic`). On the user's 1366×768 screen the work area
+/// is ~728 px and the base layout (719 px) needs no shrink; on a
+/// shorter work area the log gives up to LOG_H − LOG_MIN_H px
+/// before the window itself would have to clip — and with the image
+/// row + open format rows the desired height can pass the work area
+/// outright (719 + 49 + 44 = 812 px), in which case the window
+/// extends below the screen until the user closes an expander (the
+/// title bar stays visible, so it can still be dragged up).
+fn fitted_layout(desired: i32) -> (i32, i32) {
     let wa = crate::winutil::work_area();
     let avail = ((wa.bottom - wa.top) as f32 / crate::winutil::dpi_scale()).floor() as i32;
     let shrink = shrink_for(desired, avail);
@@ -1957,23 +2065,40 @@ fn rect_matches(ctl: HWND, parent: HWND, x: i32, y: i32, w: i32, h: i32) -> bool
 }
 
 /// Reposition the whole window (and its height) when the danger
-/// panel appears/disappears, and on DPI change — every control is
-/// placed from the layout constants, so `create_controls` and this
-/// function can never drift apart. The danger panel's `shift`
-/// (−DANGER_SLOT when hidden) applies to the bottom half only; the
-/// log shrink is subtracted from the status line and footer as well
-/// (see `fitted_layout`).
+/// panel appears/disappears, the Image option row appears (Windows
+/// ISO, S1), the advanced format rows open (S2), and on DPI change —
+/// every control is placed from the layout constants, so
+/// `create_controls` and this function can never drift apart. Three
+/// shifts stack: `img` (+IMAGE_SLOT while a Windows ISO is chosen)
+/// moves the partition row and everything below it down; `fmt`
+/// (+FMT_SLOT while the advanced format rows are open) moves the
+/// Status section and everything below it down; `shift`
+/// (−DANGER_SLOT when the danger panel is hidden) moves the bottom
+/// half up. The window grows by the same total, and the log shrink
+/// is subtracted from the status line and footer as well (see
+/// `fitted_layout`).
 fn layout_dynamic() {
-    let (danger, hwnd) = {
+    let (danger, adv_format_open, show_image, hwnd) = {
         let g = app_lock();
-        (g.danger_visible, g.hwnd)
+        (
+            g.danger_visible,
+            g.adv_format_open,
+            g.state.iso_is_windows,
+            g.hwnd,
+        )
     };
     // Danger visible → full height; hidden → DANGER_SLOT px shorter.
     let shift: i32 = if danger { 0 } else { -DANGER_SLOT };
-    let (outer_h, log_h) = fitted_layout(danger);
+    // Image row visible → partition row and everything below it sit
+    // IMAGE_SLOT px lower; format rows open → Status section and
+    // everything below it sit FMT_SLOT px lower.
+    let img: i32 = if show_image { IMAGE_SLOT } else { 0 };
+    let fmt: i32 = if adv_format_open { FMT_SLOT } else { 0 };
+    let desired_outer = WIN_H + img + fmt + shift;
+    let (outer_h, log_h) = fitted_layout(desired_outer);
     // The log absorbed `shrink` px of the work-area fit, so the
     // status line and footer sit that much higher too.
-    let shrink = (WIN_H + shift) - outer_h;
+    let shrink = desired_outer - outer_h;
     // Copy the handles out and release the lock BEFORE any Win32
     // call: every `SetWindowPos` below sends messages synchronously
     // to the controls, and a re-entrant handler that locks `App`
@@ -2015,13 +2140,13 @@ fn layout_dynamic() {
     // Right-edge-anchored buttons (C1 `scaled_right_edge_for_dpi`):
     // the left x is the scaled right edge minus the width, so the
     // right margin equals the left margin at every DPI instead of
-    // drifting by rounding. CANCEL's right edge is 31 px from the
-    // window's right edge (422 − (312 + 79)), SELECT's 28 px
-    // (422 − (315 + 79)), `#`'s 115 px (422 − (281 + 26)).
+    // drifting by rounding. CANCEL's right edge is 29 px from the
+    // window's right edge (422 − (314 + 79)), SELECT's 29 px
+    // (422 − (310 + 83)), `#`'s 118 px (422 − (280 + 24)).
     let dpi = current_dpi();
-    let cancel_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 31 + 79, dpi);
-    let select_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 28 + 79, dpi);
-    let hash_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 115 + 26, dpi);
+    let cancel_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 29 + 79, dpi);
+    let select_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 29 + 83, dpi);
+    let hash_x = darkmode_ext::scaled_right_edge_for_dpi(WIN_W, 118 + 24, dpi);
     let place_anchored = |ctl: HWND, x_px: i32, lx: i32, y: i32, w: i32, h: i32| unsafe {
         let (ty, tw, th) = (sx(y), sxw(lx, w), sxw(y, h));
         if rect_matches(ctl, hwnd, x_px, ty, tw, th) {
@@ -2047,67 +2172,113 @@ fn layout_dynamic() {
     if let Ok(version) = unsafe { GetDlgItem(hwnd, ID_VERSION as i32) } {
         place(version, 318, 10, 74, 16);
     }
-    // Drive section.
-    place(hd.section_drive, 14, SECTION_DRIVE_Y, 378, SECTION_H);
-    place(hd.device_label, 14, DEVICE_LABEL_Y, 168, 17);
-    place(hd.device, 14, DEVICE_Y, 378, 140);
-    place(hd.boot_label, 14, BOOT_LABEL_Y, 168, 17);
-    place(hd.boot, 14, BOOT_Y, 259, 140);
-    place_anchored(hd.hash_btn, hash_x, 281, BOOT_Y, 26, 19);
+    // Drive section — controls at the Figma 28 px margin, 366 px
+    // wide; section headers at 16 px, 390 px wide (Figma section
+    // rect 16.4 / 389.1). Combo height 140 is the dropdown list;
+    // the visible field is font-height (~24 px, Figma 24).
+    place(hd.section_drive, 16, SECTION_DRIVE_Y, 390, SECTION_H);
+    place(hd.device_label, 28, DEVICE_LABEL_Y, 168, 17);
+    place(hd.device, 28, DEVICE_Y, 366, 140);
+    place(hd.boot_label, 28, BOOT_LABEL_Y, 168, 17);
+    place(hd.boot, 28, BOOT_Y, 246, 140);
+    place_anchored(hd.hash_btn, hash_x, 280, BOOT_Y, 24, 24);
     if let Ok(select) = unsafe { GetDlgItem(hwnd, ID_SELECT as i32) } {
-        place_anchored(select, select_x, 315, BOOT_Y, 79, 19);
+        place_anchored(select, select_x, 310, BOOT_Y, 83, 24);
     }
-    place(hd.image_label, 14, IMAGE_LABEL_Y, 168, 17);
-    place(hd.image_option, 14, IMAGE_Y, 378, 140);
-    place(hd.partition_label, 14, PART_LABEL_Y, 168, 17);
-    place(hd.target_label, 224, PART_LABEL_Y, 168, 17);
-    place(hd.partition, 14, PART_Y, 168, 140);
-    place(hd.target, 224, PART_Y, 168, 140);
-    place(hd.adv_drive, 14, ADV_DRIVE_Y, 300, 19);
-    place(hd.adv_drive_info, 14, ADV_INFO_Y, 378, 17);
+    // Image option row (S1) — only when a Windows ISO is chosen;
+    // otherwise hidden and everything below moves up by IMAGE_SLOT
+    // (the partition row lands at 194/214, Figma's 214).
+    place(hd.image_label, 28, IMAGE_LABEL_Y, 168, 17);
+    place(hd.image_option, 28, IMAGE_Y, 366, 140);
+    place(hd.partition_label, 28, PART_LABEL_Y + img, 168, 17);
+    place(hd.target_label, 216, PART_LABEL_Y + img, 168, 17);
+    place(hd.partition, 28, PART_Y + img, 177, 140);
+    place(hd.target, 216, PART_Y + img, 177, 140);
+    // "?" help button (S10): floats over the right end of the
+    // target combo, 4 px below its top (Figma (357, 218, 14, 14)).
+    place(hd.target_help, 357, PART_Y + 4 + img, 14, 14);
+    place(hd.adv_drive, 28, ADV_DRIVE_Y + img, 366, 24);
+    place(hd.adv_drive_info, 28, ADV_INFO_Y + img, 366, 17);
     // Format section.
-    place(hd.section_format, 14, SECTION_FORMAT_Y, 378, SECTION_H);
-    place(hd.volume_label_label, 14, VOL_LABEL_Y, 168, 17);
-    place(hd.volume_label, 14, VOL_Y, 378, 19);
-    place(hd.fs_label, 14, FS_LABEL_Y, 168, 17);
-    place(hd.cluster_label, 224, FS_LABEL_Y, 168, 17);
-    place(hd.file_system, 14, FS_Y, 168, 140);
-    place(hd.cluster, 224, FS_Y, 168, 140);
-    place(hd.adv_format, 14, ADV_FORMAT_Y, 320, 19);
-    place(hd.quick_format, 14, QUICK_Y, 378, 19);
-    place(hd.extended_label, 14, EXTENDED_Y, 378, 19);
-    place(hd.bad_blocks, 14, BAD_Y, 196, 19);
-    place(hd.bad_passes, 224, BAD_Y, 168, 140);
+    place(
+        hd.section_format,
+        16,
+        SECTION_FORMAT_Y + img,
+        390,
+        SECTION_H,
+    );
+    place(hd.volume_label_label, 28, VOL_LABEL_Y + img, 168, 17);
+    place(hd.volume_label, 28, VOL_Y + img, 366, 24);
+    place(hd.fs_label, 28, FS_LABEL_Y + img, 168, 17);
+    place(hd.cluster_label, 216, FS_LABEL_Y + img, 168, 17);
+    place(hd.file_system, 28, FS_Y + img, 177, 140);
+    place(hd.cluster, 216, FS_Y + img, 177, 140);
+    place(hd.adv_format, 28, ADV_FORMAT_Y + img, 366, 24);
+    // Advanced-format rows (S2) — only when open; the Status
+    // section below moves down by FMT_SLOT with them.
+    place(hd.quick_format, 28, QUICK_Y + img, 366, 19);
+    place(hd.extended_label, 28, EXTENDED_Y + img, 366, 19);
+    place(hd.bad_blocks, 28, BAD_Y + img, 196, 19);
+    place(hd.bad_passes, 216, BAD_Y + img, 177, 140);
     // Status section.
-    place(hd.section_status, 14, SECTION_STATUS_Y, 378, SECTION_H);
-    place(hd.verify, 14, VERIFY_Y, 378, 18);
-    place(hd.danger, 14, DANGER_Y, 378, DANGER_H);
-    // Bottom half — shifted up when the danger panel is hidden.
-    place(hd.progress, 14, PROGRESS_Y + shift, 378, 17);
-    place(hd.start, 217, START_Y + shift, 79, 19);
-    place_anchored(hd.cancel, cancel_x, 312, START_Y + shift, 79, 19);
-    // The icon row moves too — all six buttons, including save-log
-    // and speed-test (they were missing here, so they stayed behind
-    // when the window collapsed).
-    for (id, x, w) in [
-        (ID_THEME_BTN, 14, 24),
-        (ID_INFO_BTN, 46, 24),
-        (ID_SETTINGS_BTN, 78, 24),
-        (ID_REFRESH_BTN, 110, 24),
-        (ID_SAVE_LOG_BTN, 142, 24),
-        (ID_SPEED_TEST, 182, 92),
+    place(
+        hd.section_status,
+        16,
+        SECTION_STATUS_Y + img + fmt,
+        390,
+        SECTION_H,
+    );
+    place(hd.verify, 28, VERIFY_Y + img + fmt, 366, 18);
+    place(hd.danger, 28, DANGER_Y + img + fmt, 366, DANGER_H);
+    // Bottom half — shifted up when the danger panel is hidden,
+    // down by the image / format slots above it.
+    let bot = img + fmt + shift;
+    place(hd.progress, 28, PROGRESS_Y + bot, 366, 24);
+    place(hd.start, 212, START_Y + bot, 96, 25);
+    place_anchored(hd.cancel, cancel_x, 314, START_Y + bot, 79, 25);
+    // Icon row — Figma's four (info / settings / refresh / log),
+    // 20 px at pitch 22, on the START row. The theme toggle and the
+    // speed test are hidden (S5): the theme override lives in
+    // Settings, and Rufus has no speed-test button; both controls
+    // stay created so the choice is reversible.
+    for (id, x) in [
+        (ID_INFO_BTN, 32),
+        (ID_SETTINGS_BTN, 54),
+        (ID_REFRESH_BTN, 76),
+        (ID_SAVE_LOG_BTN, 98),
     ] {
         if let Ok(btn) = unsafe { GetDlgItem(hwnd, id as i32) } {
-            place(btn, x, ICON_ROW_Y + shift, w, 24);
+            place(btn, x, ICON_ROW_Y + bot, 20, 20);
         }
     }
-    // The log is the elastic element: it moves AND resizes. Its X and
-    // width are the design values (14 / 378).
-    place(hd.log, 14, LOG_Y + shift, 378, log_h);
-    place(hd.status_line, 14, STATUS_Y + shift - shrink, 378, 14);
-    place(hd.footer, 14, FOOTER_Y + shift - shrink, 378, 14);
+    // The log is the elastic element: it moves AND resizes. Its X
+    // and width are the design values (28 / 366). It stays hidden
+    // (S7) — placed so its rect is sane if it is ever re-shown.
+    place(hd.log, 28, LOG_Y + bot, 366, log_h);
+    place(hd.status_line, 28, STATUS_Y + bot - shrink, 366, 14);
+    place(hd.footer, 28, FOOTER_Y + bot - shrink, 366, 14);
     unsafe {
         let _ = ShowWindow(hd.danger, if danger { SW_SHOW } else { SW_HIDE });
+        // Conditional rows (S1 / S2 / S5 / S7): shown or hidden here,
+        // in the one place that owns the layout, so a toggle can never
+        // leave a visible row in the wrong slot.
+        let _ = ShowWindow(hd.image_label, if show_image { SW_SHOW } else { SW_HIDE });
+        let _ = ShowWindow(hd.image_option, if show_image { SW_SHOW } else { SW_HIDE });
+        for c in [
+            hd.quick_format,
+            hd.extended_label,
+            hd.bad_blocks,
+            hd.bad_passes,
+        ] {
+            let _ = ShowWindow(c, if adv_format_open { SW_SHOW } else { SW_HIDE });
+        }
+        let _ = ShowWindow(hd.log, SW_HIDE);
+        if let Ok(theme) = GetDlgItem(hwnd, ID_THEME_BTN as i32) {
+            let _ = ShowWindow(theme, SW_HIDE);
+        }
+        if let Ok(speed) = GetDlgItem(hwnd, ID_SPEED_TEST as i32) {
+            let _ = ShowWindow(speed, SW_HIDE);
+        }
         // Resize the main window only when its outer size actually
         // differs (same rule as `rect_matches` above — a redundant
         // resize of a visible window is a synchronous round-trip
@@ -2150,6 +2321,8 @@ fn update_ui() {
         want_cancel,
         state,
         snapshot,
+        update_note,
+        update_note_elapsed,
     ) = {
         let g = app_lock();
         let lang = Lang::from_code(&g.language);
@@ -2168,6 +2341,8 @@ fn update_ui() {
             state.close_cancel_key() == "cancel",
             state,
             snapshot,
+            g.update_note.clone(),
+            g.update_note_elapsed,
         )
     };
     // Copy the handles out (HWND is `Copy`), then update the danger
@@ -2186,6 +2361,7 @@ fn update_ui() {
             h.image_option,
             h.partition,
             h.target,
+            h.target_help,
             h.file_system,
             h.cluster,
             h.volume_label,
@@ -2214,6 +2390,7 @@ fn update_ui() {
         hd_image,
         hd_partition,
         hd_target,
+        hd_target_help,
         hd_fs,
         hd_cluster,
         hd_volume,
@@ -2239,6 +2416,15 @@ fn update_ui() {
             None => UiChanges::all(),
         };
         g.last_ui_snapshot = Some(snapshot.clone());
+        // D-18 note expiry (120 s backstop — the event clears in
+        // `apply_disks` / `on_start_clicked` / `changes.boot_combo`
+        // cover the normal case, so the note never hides the device
+        // count forever if the user just stares at the window).
+        if !g.update_note.is_empty()
+            && snapshot.elapsed_secs.saturating_sub(g.update_note_elapsed) > 120
+        {
+            g.update_note.clear();
+        }
         changes
     };
     let has_device = snapshot.device_count > 0;
@@ -2433,11 +2619,15 @@ fn update_ui() {
     set_enabled(hd_image, has_device && !busy);
     set_enabled(hd_partition, has_device && !busy);
     set_enabled(hd_target, has_device && !busy);
+    set_enabled(hd_target_help, !busy);
     set_enabled(hd_fs, has_device && !busy);
     set_enabled(hd_cluster, has_device && !busy);
     set_enabled(hd_volume, has_device && !busy);
-    set_enabled(hd_quick, !busy);
-    set_enabled(hd_extended, !busy);
+    // D-21: Quick / Extended format are device-gated, like Bad
+    // blocks already was — with no device they stay disabled
+    // instead of looking clickable.
+    set_enabled(hd_quick, has_device && !busy);
+    set_enabled(hd_extended, has_device && !busy);
     set_enabled(hd_bad, has_device && !busy);
     set_enabled(
         hd_bad_passes,
@@ -2542,6 +2732,17 @@ fn update_ui() {
     // (`set_text_if_changed`).
     let status_text = if downloading {
         download_text
+    } else if !update_note.is_empty()
+        && snapshot.iso_path.is_none()
+        && !writing
+        && snapshot.elapsed_secs.saturating_sub(update_note_elapsed) <= 120
+    {
+        // D-18: the "no new version" result, in the status line —
+        // not just the log. The timer stays visible after it, and
+        // the note clears on the next ISO / disk refresh / write
+        // (or after 120 s), so it never hides the device count
+        // for long.
+        format!("{} • {}", update_note, format_eta(snapshot.elapsed_secs))
     } else if snapshot.iso_path.is_some() && snapshot.current_file.is_empty() {
         let file_name = snapshot
             .iso_path
@@ -2572,7 +2773,15 @@ fn update_ui() {
     };
     set_text_if_changed(hd_status, &status_text);
 
-    if changes.danger_panel {
+    // D-18: a new ISO replaces the update note.
+    if changes.boot_combo {
+        app_lock().update_note.clear();
+    }
+
+    // Layout follows the danger panel AND the image row: the image
+    // row appears/disappears with `iso_is_windows`, which the
+    // snapshot flags as `image_combo` (see `UiSnapshot::diff`).
+    if changes.danger_panel || changes.image_combo {
         layout_dynamic();
     }
 }
@@ -2607,22 +2816,27 @@ fn create_controls(
     // Rufus `IDD_DIALOG` geometry (see docs/rufus-original-sizes.md):
     // dialog font Segoe UI Symbol 9pt → base unit X=7, Y=15 @96 DPI,
     // px = DLU_x × 7/4, py = DLU_y × 15/8. Client 406×680 px @100%
-    // (406×632 with the danger slot collapsed). Margins 14 px,
-    // label→field gap 0 px (the 17 px label rect ends where the field
-    // starts; the 12 px glyphs are top-aligned, so ~3 px of visible
-    // gap remains), field→label gap 6 px, checkbox pitch
-    // 19 px, half-column width 168 px, right column x=224 (gap
-    // 42 px). KalaBoot keeps its own 44 px crow header above the
-    // Rufus body, the full-width Device/Image combos and the icon
-    // row + log + status + footer below the buttons; the danger
+    // (406×632 with the danger slot collapsed). Margins 28 px
+    // (Figma step 1: controls at 28.4, 366 wide; section headers at
+    // 16.4, 389 wide), label→field gap 3 px (the 17 px label rect
+    // ends 3 px above its field), field→label gap 5 px, checkbox
+    // pitch 19 px, half-column width 177 px, right column x=216
+    // (gap 11 px). KalaBoot keeps its own 44 px crow header above
+    // the Rufus body, the full-width Device/Image combos and the
+    // icon row + status + footer below the buttons; the danger
     // slot (DANGER_H px + 4 px gap) is hidden by default and
     // `layout_dynamic` collapses it. Three section headers
-    // ("Drive Properties" / "Format Options" / "Status", SECTION_H
-    // rows) sit inside the body. All Y positions come from the
-    // layout constants (SECTION_DRIVE_Y … FOOTER_Y) — the same ones
-    // `layout_dynamic` uses, so the two can never drift apart.
-    let m = 14;
-    let w = 378;
+    // ("① Drive Properties" / "② Format Options" / "③ Status",
+    // SECTION_H rows) sit inside the body. All Y positions come
+    // from the layout constants (SECTION_DRIVE_Y … FOOTER_Y) — the
+    // same ones `layout_dynamic` uses, so the two can never drift
+    // apart.
+    let m = 28;
+    let w = 366;
+    // Section-header margin / width (Figma section rect 16.4 /
+    // 389.1 — headers sit 12 px left of the controls they head).
+    let hm = 16;
+    let hw = 390;
 
     // Crow header (44 px): crow 12..68, title to its right.
     ctl(
@@ -2653,7 +2867,7 @@ fn create_controls(
         font,
     );
 
-    // Section header "Drive Properties" (Figma + Rufus `IDD_DIALOG`):
+    // Section header "① Drive Properties" (Figma + Rufus `IDD_DIALOG`):
     // bold label on the left, divider line to its right (painted in
     // WM_PAINT). SECTION_H row; everything below shifts with it.
     // The header paints on a transparent background (WM_CTLCOLORSTATIC
@@ -2661,11 +2875,11 @@ fn create_controls(
     // of being covered by the static's background (layout P1-4).
     let section_drive = ctl(
         "STATIC",
-        t(lang, "section_drive_properties"),
+        &section_header_label(lang, "section_drive_properties", '①'),
         ST_LEFT,
-        m,
+        hm,
         SECTION_DRIVE_Y,
-        378,
+        hw,
         SECTION_H,
         hwnd,
         ID_SECTION_DRIVE,
@@ -2716,7 +2930,7 @@ fn create_controls(
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
         m,
         BOOT_Y,
-        259,
+        246,
         140,
         hwnd,
         ID_BOOT,
@@ -2731,10 +2945,10 @@ fn create_controls(
         "BUTTON",
         "#",
         BS_PUSHBUTTON | ST_TABSTOP,
-        281,
+        280,
         BOOT_Y,
-        26,
-        19,
+        24,
+        24,
         hwnd,
         ID_HASH_BTN,
         font,
@@ -2743,10 +2957,10 @@ fn create_controls(
         "BUTTON",
         t(lang, "select"),
         BS_PUSHBUTTON | ST_TABSTOP,
-        315,
+        310,
         BOOT_Y,
-        79,
-        19,
+        83,
+        24,
         hwnd,
         ID_SELECT,
         font_bold,
@@ -2780,6 +2994,14 @@ fn create_controls(
     combo_add(image_option, t(lang, "std_win_install"));
     combo_add(image_option, t(lang, "dd_image"));
     combo_set(image_option, 0);
+    // S1: hidden at creation — the row only appears once a Windows
+    // ISO is chosen (`layout_dynamic` shows it from
+    // `iso_is_windows`); with no ISO the partition row sits at
+    // Figma's 214, not pushed down by an empty row.
+    unsafe {
+        let _ = ShowWindow(image_label, SW_HIDE);
+        let _ = ShowWindow(image_option, SW_HIDE);
+    }
     crate::startup::startup_log("create_controls: image option done");
 
     let partition_label = ctl(
@@ -2798,7 +3020,7 @@ fn create_controls(
         "STATIC",
         &locale.text("target_system"),
         ST_LEFT,
-        224,
+        216,
         PART_LABEL_Y,
         168,
         17,
@@ -2818,7 +3040,7 @@ fn create_controls(
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP | WS_DISABLED.0 as i32,
         m,
         PART_Y,
-        168,
+        177,
         140,
         hwnd,
         ID_PARTITION,
@@ -2828,12 +3050,27 @@ fn create_controls(
         "COMBOBOX",
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP | WS_DISABLED.0 as i32,
-        224,
+        216,
         PART_Y,
-        168,
+        177,
         140,
         hwnd,
         ID_TARGET,
+        font,
+    );
+    // "?" help button (S10, Figma spec (357, 218, 14, 14)): floats
+    // over the right end of the target combo and explains UEFI /
+    // BIOS / CSM on click (Rufus MSG_151/152).
+    let target_help = ctl(
+        "BUTTON",
+        "?",
+        BS_PUSHBUTTON | ST_TABSTOP,
+        357,
+        PART_Y + 4,
+        14,
+        14,
+        hwnd,
+        ID_TARGET_HELP,
         font,
     );
     crate::startup::startup_log("create_controls: partition/target done");
@@ -2844,8 +3081,8 @@ fn create_controls(
         BS_FLAT | ST_TABSTOP,
         m,
         ADV_DRIVE_Y,
-        300,
-        19,
+        w,
+        24,
         hwnd,
         ID_ADV_DRIVE,
         font,
@@ -2872,11 +3109,11 @@ fn create_controls(
     // below shift down with it.
     let section_format = ctl(
         "STATIC",
-        t(lang, "section_format_options"),
+        &section_header_label(lang, "section_format_options", '②'),
         ST_LEFT,
-        m,
+        hm,
         SECTION_FORMAT_Y,
-        378,
+        hw,
         SECTION_H,
         hwnd,
         ID_SECTION_FORMAT,
@@ -2908,7 +3145,7 @@ fn create_controls(
         m,
         VOL_Y,
         w,
-        19,
+        24,
         hwnd,
         ID_VOLUME_LABEL,
         font,
@@ -2931,7 +3168,7 @@ fn create_controls(
         "STATIC",
         &locale.text("cluster_size"),
         ST_LEFT,
-        224,
+        216,
         FS_LABEL_Y,
         168,
         17,
@@ -2949,7 +3186,7 @@ fn create_controls(
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP | WS_DISABLED.0 as i32,
         m,
         FS_Y,
-        168,
+        177,
         140,
         hwnd,
         ID_FILE_SYSTEM,
@@ -2960,9 +3197,9 @@ fn create_controls(
         "COMBOBOX",
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP | WS_DISABLED.0 as i32,
-        224,
+        216,
         FS_Y,
-        168,
+        177,
         140,
         hwnd,
         ID_CLUSTER,
@@ -2970,14 +3207,17 @@ fn create_controls(
     );
     crate::startup::startup_log("create_controls: cluster done");
 
+    // S2: default COLLAPSED — the button reads "Show…" and the
+    // three rows start hidden (`layout_dynamic` owns their
+    // visibility from `adv_format_open` after this).
     let adv_format = ctl(
         "BUTTON",
-        &adv_toggle_label(t(lang, "hide_adv_format"), true),
+        &adv_toggle_label(t(lang, "show_adv_format"), false),
         BS_FLAT | ST_TABSTOP,
         m,
         ADV_FORMAT_Y,
-        320,
-        19,
+        w,
+        24,
         hwnd,
         ID_ADV_FORMAT,
         font,
@@ -3024,9 +3264,9 @@ fn create_controls(
         "COMBOBOX",
         "",
         CBS_DROPDOWNLIST | ST_VSCROLL | ST_TABSTOP,
-        224,
+        216,
         BAD_Y,
-        168,
+        177,
         140,
         hwnd,
         ID_BAD_PASSES,
@@ -3040,6 +3280,10 @@ fn create_controls(
     combo_set(bad_passes, 0);
     unsafe {
         let _ = EnableWindow(bad_passes, FALSE);
+        // S2: the advanced rows start hidden (default collapsed).
+        for c in [quick_format, extended_label, bad_blocks, bad_passes] {
+            let _ = ShowWindow(c, SW_HIDE);
+        }
     }
     crate::startup::startup_log("create_controls: format options done");
 
@@ -3047,11 +3291,11 @@ fn create_controls(
     // danger panel live under it, like Rufus's status section.
     let section_status = ctl(
         "STATIC",
-        t(lang, "section_status"),
+        &section_header_label(lang, "section_status", '③'),
         ST_LEFT,
-        m,
+        hm,
         SECTION_STATUS_Y,
-        378,
+        hw,
         SECTION_H,
         hwnd,
         ID_SECTION_STATUS,
@@ -3079,17 +3323,22 @@ fn create_controls(
     crate::startup::startup_log("create_controls: verify/danger done");
 
     crate::startup::startup_log("create_controls: before progress bar");
-    // Rufus READY bar is 17 px tall; the 19 px bar was 2 px too tall.
-    let progress = create_progress(hwnd, m, PROGRESS_Y, w, 17);
+    // Figma progress bar is 24 px (READY track); the old 17 px was
+    // Rufus parity — Figma wins. The paint code reads the client
+    // rect, so the height change needs no paint change.
+    let progress = create_progress(hwnd, m, PROGRESS_Y, w, 24);
     crate::startup::startup_log("create_controls: progress bar created");
+    // START/CLOSE are 96×25 / 79×25 (Figma 95.9×24.9 / 78.2×24.9);
+    // the old 79×19 was Rufus parity. Owner-drawn, so the height
+    // comes from this rect (`draw_modern_button` paints the rect).
     let start = ctl(
         "BUTTON",
         t(lang, "start"),
         BS_OWNERDRAW | ST_TABSTOP,
-        217,
+        212,
         START_Y,
-        79,
-        19,
+        96,
+        25,
         hwnd,
         ID_START,
         font_bold,
@@ -3098,26 +3347,30 @@ fn create_controls(
         "BUTTON",
         t(lang, "cancel"),
         BS_OWNERDRAW | ST_TABSTOP,
-        312,
+        314,
         START_Y,
         79,
-        19,
+        25,
         hwnd,
         ID_CANCEL,
         font_bold,
     );
 
-    // Icon row: theme, checksum/info, settings, refresh, save log.
+    // Icon row: Figma's four icons at 20 px, pitch 22 — info
+    // (checksums), settings, refresh, log dialog. The theme toggle
+    // and the speed test are still created (their handlers stay
+    // live) but hidden by `layout_dynamic` (S5): the theme override
+    // is in Settings, and Rufus has no speed-test button.
     // Glyph buttons use the Segoe UI Symbol font — Segoe UI lacks
     // these code points (it would fall back to a colour-emoji face).
-    ctl(
+    let theme_btn = ctl(
         "BUTTON",
         "◐",
         BS_PUSHBUTTON | ST_TABSTOP,
         m,
         ICON_ROW_Y,
-        24,
-        24,
+        20,
+        20,
         hwnd,
         ID_THEME_BTN,
         font_symbol,
@@ -3126,10 +3379,10 @@ fn create_controls(
         "BUTTON",
         "ⓘ",
         BS_PUSHBUTTON | ST_TABSTOP,
-        46,
+        32,
         ICON_ROW_Y,
-        24,
-        24,
+        20,
+        20,
         hwnd,
         ID_INFO_BTN,
         font_symbol,
@@ -3138,10 +3391,10 @@ fn create_controls(
         "BUTTON",
         "⚙",
         BS_PUSHBUTTON | ST_TABSTOP,
-        78,
+        54,
         ICON_ROW_Y,
-        24,
-        24,
+        20,
+        20,
         hwnd,
         ID_SETTINGS_BTN,
         font_symbol,
@@ -3150,10 +3403,10 @@ fn create_controls(
         "BUTTON",
         "↻",
         BS_PUSHBUTTON | ST_TABSTOP,
-        110,
+        76,
         ICON_ROW_Y,
-        24,
-        24,
+        20,
+        20,
         hwnd,
         ID_REFRESH_BTN,
         font_symbol,
@@ -3162,15 +3415,15 @@ fn create_controls(
         "BUTTON",
         "💾",
         BS_PUSHBUTTON | ST_TABSTOP,
-        142,
+        98,
         ICON_ROW_Y,
-        24,
-        24,
+        20,
+        20,
         hwnd,
         ID_SAVE_LOG_BTN,
         font_symbol,
     );
-    ctl(
+    let speed_test_btn = ctl(
         "BUTTON",
         GuiSpeedTestSpec::BUTTON_LABEL,
         BS_PUSHBUTTON | ST_TABSTOP,
@@ -3182,6 +3435,10 @@ fn create_controls(
         ID_SPEED_TEST,
         font,
     );
+    unsafe {
+        let _ = ShowWindow(theme_btn, SW_HIDE);
+        let _ = ShowWindow(speed_test_btn, SW_HIDE);
+    }
 
     let log = ctl(
         "EDIT",
@@ -3195,6 +3452,12 @@ fn create_controls(
         ID_LOG,
         font_mono,
     );
+    // S7: the inline log pane starts hidden (see LOG_Y) — the Log
+    // dialog is the log view now. `log_line` still writes here, so
+    // the text is ready if the pane is ever re-shown.
+    unsafe {
+        let _ = ShowWindow(log, SW_HIDE);
+    }
     let status_line = ctl(
         "STATIC",
         "0 devices found • 00:00:00",
@@ -3227,6 +3490,7 @@ fn create_controls(
         image_option,
         partition,
         target,
+        target_help,
         adv_drive,
         adv_drive_info,
         volume_label,
@@ -3600,9 +3864,9 @@ unsafe fn draw_crow_inner(hdc: HDC, theme: Theme) {
 fn init_accessibility(hwnd: HWND) {
     let lang = ui_lang();
     // Icon-row buttons: the glyph *is* the visible label, so only the
-    // `IAccPropServices` name is set (visible text untouched).
-    let icons: [(u32, &str); 5] = [
-        (ID_THEME_BTN, t(lang, "acc_theme")),
+    // `IAccPropServices` name is set (visible text untouched). Four
+    // icons (S5) — the hidden theme toggle keeps no tooltip here.
+    let icons: [(u32, &str); 4] = [
         (ID_INFO_BTN, t(lang, "acc_show_checksums")),
         (ID_SETTINGS_BTN, t(lang, "acc_settings")),
         (ID_REFRESH_BTN, t(lang, "acc_refresh")),
@@ -3626,15 +3890,16 @@ fn init_accessibility(hwnd: HWND) {
     }
     // Text buttons whose purpose the visible label does not explain:
     // the `#` checksum button, the two advanced toggles, SELECT and
-    // the speed test. (Partial V-10: combo tooltips and the CSM help
-    // button are out of scope — there is no CSM help button on this
-    // window.)
+    // the target-system "?" help button. (The speed test is hidden —
+    // S5 — so it gets no tooltip here. The old comment said combo
+    // tooltips and the CSM help button were out of scope; the help
+    // button exists now, so it is covered.)
     let text_buttons: [(u32, &str); 5] = [
         (ID_HASH_BTN, t(lang, "acc_checksum")),
         (ID_ADV_DRIVE, t(lang, "acc_adv_toggle")),
         (ID_ADV_FORMAT, t(lang, "acc_adv_toggle")),
         (ID_SELECT, t(lang, "acc_select")),
-        (ID_SPEED_TEST, t(lang, "acc_speed_test")),
+        (ID_TARGET_HELP, t(lang, "target_system")),
     ];
     for (id, name) in text_buttons {
         if let Ok(btn) = unsafe { GetDlgItem(hwnd, id as i32) } {
@@ -3839,31 +4104,71 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
-            let (theme, lang, font_bold) = {
+            let (theme, lang, font_bold, sections) = {
                 let g = app_lock();
-                (g.theme, Lang::from_code(&g.language), g.font_bold)
+                (
+                    g.theme,
+                    Lang::from_code(&g.language),
+                    g.font_bold,
+                    g.handles
+                        .as_ref()
+                        .map(|h| (h.section_drive, h.section_format, h.section_status)),
+                )
             };
             draw_crow(hdc, theme);
             // Separator under the header.
             let pen = CreatePen(PS_SOLID, 1, COLORREF(colorref(theme.divider)));
             let old_pen = SelectObject(hdc, pen);
             let _ = MoveToEx(hdc, sx(14), sx(HEADER_SEP_Y), None);
-            let _ = LineTo(hdc, sx(392), sx(HEADER_SEP_Y));
+            let _ = LineTo(hdc, sx(394), sx(HEADER_SEP_Y));
             // Section-header dividers (Figma: label left, rule right):
             // a line from 8 px past the end of the header text to the
             // right margin, vertically centred in the SECTION_H px
-            // header row.
+            // header row. The centre comes from the header's ACTUAL
+            // rect, not its layout constant — the Format/Status
+            // headers move down with the image / format slots, and a
+            // divider painted at the base Y would cut through the
+            // controls above. The measured text includes the ①②③
+            // badge (see `section_header_label`), or the rule would
+            // start under the badge.
             let old_font = SelectObject(hdc, font_bold);
-            for (label, y) in [
-                (t(lang, "section_drive_properties"), SECTION_DRIVE_Y),
-                (t(lang, "section_format_options"), SECTION_FORMAT_Y),
-                (t(lang, "section_status"), SECTION_STATUS_Y),
-            ] {
-                let w = wide(label);
-                let mut size = SIZE::default();
-                if unsafe { GetTextExtentPoint32W(hdc, &w[..w.len() - 1], &mut size) }.as_bool() {
-                    let _ = MoveToEx(hdc, sx(14) + size.cx + sx(8), sx(y + SECTION_H / 2), None);
-                    let _ = LineTo(hdc, sx(392), sx(y + SECTION_H / 2));
+            if let Some((drive, format, status)) = sections {
+                for (label, ctl_hwnd) in [
+                    (
+                        section_header_label(lang, "section_drive_properties", '①'),
+                        drive,
+                    ),
+                    (
+                        section_header_label(lang, "section_format_options", '②'),
+                        format,
+                    ),
+                    (section_header_label(lang, "section_status", '③'), status),
+                ] {
+                    let mut r = RECT::default();
+                    if unsafe { GetWindowRect(ctl_hwnd, &mut r) }.is_err() {
+                        continue;
+                    }
+                    let mut pts = [
+                        POINT {
+                            x: r.left,
+                            y: r.top,
+                        },
+                        POINT {
+                            x: r.right,
+                            y: r.bottom,
+                        },
+                    ];
+                    unsafe {
+                        MapWindowPoints(HWND::default(), hwnd, &mut pts);
+                    }
+                    let mid_y = (pts[0].y + pts[1].y) / 2;
+                    let w = wide(&label);
+                    let mut size = SIZE::default();
+                    if unsafe { GetTextExtentPoint32W(hdc, &w[..w.len() - 1], &mut size) }.as_bool()
+                    {
+                        let _ = MoveToEx(hdc, sx(16) + size.cx + sx(8), mid_y, None);
+                        let _ = LineTo(hdc, sx(394), mid_y);
+                    }
                 }
             }
             SelectObject(hdc, old_font);
@@ -4020,6 +4325,32 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             );
             LRESULT(1)
         }
+        WM_SYSKEYDOWN => {
+            // <Alt>-<H> (Rufus MSG_312 "Extra hashes (SHA512)"):
+            // toggles the SHA-512 row of the Checksum dialog. Off by
+            // default — the dialog's SHA-512 box shows the
+            // "Use <Alt>-<H> (in the main application window) to
+            // enable." hint until this is on. `lparam` bit 29 is the
+            // Alt context code for WM_SYSKEYDOWN, so a plain `H`
+            // (e.g. typed into the volume label) never fires this.
+            // This arm lives on the main window only, exactly where
+            // the hint says the shortcut works.
+            if wparam.0 == VK_H.0 as usize && lparam.0 & 0x2000_0000 != 0 {
+                let enabled = {
+                    let mut g = app_lock();
+                    g.extra_hashes = !g.extra_hashes;
+                    g.extra_hashes
+                };
+                log_line(if enabled {
+                    "Extra hashes (SHA-512) enabled (Alt+H)."
+                } else {
+                    "Extra hashes (SHA-512) disabled (Alt+H)."
+                });
+                LRESULT(0)
+            } else {
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+        }
         WM_COMMAND => {
             let id = (wparam.0 & 0xFFFF) as u32;
             let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
@@ -4077,10 +4408,14 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     // of saving straight to a file — the dialog's own
                     // Save button does that file save, and its Clear
                     // button empties the stored log lines too.
+                    // Lines are joined with CRLF (§7.3): a Win32
+                    // multiline EDIT needs "\r\n" — a lone "\n" is
+                    // swallowed, so the lines ran together as
+                    // "(en-US)KalaBoot 1.0.0 – Ready.2 device(s)".
                     let theme = app_lock().theme;
                     let lang = ui_lang();
                     let lines = app_lock().log_lines.clone();
-                    let result = show_log(hwnd, theme, lang, &lines.join("\n"));
+                    let result = show_log(hwnd, theme, lang, &lines.join("\r\n"));
                     if result.cleared {
                         app_lock().log_lines.clear();
                         log_line("Log cleared.");
@@ -4193,10 +4528,6 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     g.adv_format_open = !g.adv_format_open;
                     let open = g.adv_format_open;
                     let btn = g.handles.as_ref().map(|h| h.adv_format);
-                    let controls = g
-                        .handles
-                        .as_ref()
-                        .map(|h| [h.quick_format, h.extended_label, h.bad_blocks, h.bad_passes]);
                     drop(g);
                     if let Some(b) = btn {
                         set_text(
@@ -4214,13 +4545,32 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                             ),
                         );
                     }
-                    if let Some(cs) = controls {
-                        for c in cs {
-                            unsafe {
-                                let _ = ShowWindow(c, if open { SW_SHOW } else { SW_HIDE });
-                            }
-                        }
-                    }
+                    // The rows' visibility, the Status section shift
+                    // and the window height all live in
+                    // `layout_dynamic` — the toggle only flips the
+                    // flag (a manual ShowWindow here would leave the
+                    // rows visible in the closed slot).
+                    layout_dynamic();
+                    LRESULT(0)
+                }
+                (ID_TARGET_HELP, BN_CLICKED) => {
+                    // S10: Target-system help — Rufus MSG_151/152
+                    // (UEFI-CSM / non-CSM, localised with en-US
+                    // fallback). MSG_150 itself is truncated in the
+                    // locale table, so it is not used.
+                    let (lang, help) = {
+                        let g = app_lock();
+                        let session = LocaleSession::from_code(&g.language);
+                        (
+                            Lang::from_code(&g.language),
+                            format!(
+                                "{}\n\n{}",
+                                session.rufus_text("MSG_151"),
+                                session.rufus_text("MSG_152"),
+                            ),
+                        )
+                    };
+                    warn_box(hwnd, t(lang, "target_system"), &help);
                     LRESULT(0)
                 }
                 (ID_DEVICE, CBN_SELCHANGE) => {
@@ -4697,6 +5047,17 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             match *outcome {
                 crate::dialogs_ext::UpdateCheckOutcome::UpToDate => {
                     log_line("Update check: KalaBoot is up to date.");
+                    // D-18: "no new version" must reach the user, not
+                    // just the log — the status line shows it (with
+                    // the timer) until the next ISO / disk refresh /
+                    // write, or 120 s pass (see `update_ui`). No
+                    // popup: this check also runs automatically at
+                    // startup, and Rufus stays silent then too — the
+                    // popup belongs to a manual check, which this
+                    // window has no trigger for yet.
+                    let mut g = app_lock();
+                    g.update_note = t(Lang::from_code(&g.language), "log_no_update").to_string();
+                    g.update_note_elapsed = g.started.elapsed().as_secs();
                 }
                 crate::dialogs_ext::UpdateCheckOutcome::NewerAvailable(ref v) => {
                     log_line(&format!(
@@ -5034,7 +5395,11 @@ fn apply_saved_placement(hwnd: HWND) -> bool {
     };
     let wa = crate::winutil::work_area();
     let wa_rect = crate::uia::Rect::new(wa.left, wa.top, wa.right - wa.left, wa.bottom - wa.top);
-    let (outer_h, _) = fitted_layout(app_lock().danger_visible);
+    let (outer_h, _) = {
+        let g = app_lock();
+        let shift = if g.danger_visible { 0 } else { -DANGER_SLOT };
+        fitted_layout(WIN_H + shift)
+    };
     let max_h_px = crate::winutil::sx(outer_h);
     let max_w_px = crate::winutil::sx(WIN_W);
     let mut rect = p.rect();
@@ -5249,9 +5614,13 @@ mod tests {
     const _: () = {
         // Bottom chain: the gaps between log, status and footer, and
         // the footer to the window bottom (WIN_H is derived from
-        // this chain, so these also pin the window height).
+        // this chain, so these also pin the window height). The log
+        // pane is hidden (S7) but its slot stays in the chain; the
+        // status→footer gap is 10 px, not 2 — the visible band
+        // between the buttons row and the status line is 26 px,
+        // Figma's 27 px, instead of the old 36 px.
         assert!(STATUS_Y == LOG_Y + LOG_H + 2);
-        assert!(FOOTER_Y == STATUS_Y + 14 + 2);
+        assert!(FOOTER_Y == STATUS_Y + 14 + 10);
         // Collapsed (danger hidden) height, and both states fit a
         // 768 px screen's work area (~728 px).
         assert!(DANGER_SLOT == DANGER_H + 4);
@@ -5266,17 +5635,37 @@ mod tests {
         assert!(TITLE_Y + TITLE_H <= SUBTITLE_Y);
         assert!(SUBTITLE_Y + SUBTITLE_H < HEADER_SEP_Y);
         assert!(HEADER_SEP_Y == 44);
+        // Field chains: every label is 17 px with a 3 px gap to its
+        // field (Figma label-above-field spacing).
+        assert!(DEVICE_Y == DEVICE_LABEL_Y + 17 + 3);
+        assert!(BOOT_Y == BOOT_LABEL_Y + 17 + 3);
+        assert!(IMAGE_Y == IMAGE_LABEL_Y + 17 + 3);
+        assert!(PART_Y == PART_LABEL_Y + 17 + 3);
+        assert!(VOL_Y == VOL_LABEL_Y + 17 + 3);
+        assert!(FS_Y == FS_LABEL_Y + 17 + 3);
+        // Drive → Format section: the advanced-drive info line
+        // (17 px, shown only when open — its slot is reserved)
+        // ends 5 px above the Format header.
+        assert!(SECTION_FORMAT_Y == ADV_INFO_Y + 17 + 5);
         // Status-section chain: the Status header sits 6 px below
-        // the bad-blocks row, the verify line 2 px below it, the
-        // danger panel 2 px below the verify line, and the progress
-        // bar 4 px below the danger panel — then START, the icon
-        // row and the log follow the same pitch as before.
+        // the bad-blocks row when the advanced format rows are open
+        // (FMT_SLOT), the verify line 2 px below it, the danger
+        // panel 2 px below the verify line, and the progress bar
+        // 3 px below the danger panel — then START and the icon row
+        // share one row (Figma), and the hidden log follows 9 px
+        // below START's 25 px height.
         assert!(VERIFY_Y == SECTION_STATUS_Y + SECTION_H + 2);
         assert!(DANGER_Y == VERIFY_Y + 18 + 2);
-        assert!(PROGRESS_Y == DANGER_Y + DANGER_H + 4);
-        assert!(START_Y == PROGRESS_Y + 17 + 4);
-        assert!(ICON_ROW_Y == START_Y + 19 + 2);
-        assert!(LOG_Y == ICON_ROW_Y + 24 + 2);
+        assert!(PROGRESS_Y == DANGER_Y + DANGER_H + 3);
+        assert!(START_Y == PROGRESS_Y + 24 + 4);
+        assert!(ICON_ROW_Y == START_Y);
+        assert!(LOG_Y == START_Y + 25 + 9);
+        // Dynamic slots: the image row pushes the partition row from
+        // PART_LABEL_Y to IMAGE_Y + 24 + 5; the open format rows
+        // push the Status header from SECTION_STATUS_Y to
+        // BAD_Y + 19 + 6.
+        assert!(IMAGE_SLOT == IMAGE_Y + 24 + 5 - PART_LABEL_Y);
+        assert!(FMT_SLOT == BAD_Y + 19 + 6 - SECTION_STATUS_Y);
         // Exact window height (719 px outer, 671 px collapsed).
         assert!(WIN_H == 719);
     };

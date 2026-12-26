@@ -1104,18 +1104,18 @@ fn main_window_controls_match_figma() {
     let env_extra = collect_let_ints(body);
     assert_eq!(
         env_extra.get("m"),
-        Some(&14),
-        "create_controls: left margin `let m` must be 14"
+        Some(&28),
+        "create_controls: left margin `let m` must be 28 (Figma step 1: controls at 28.4)"
     );
     assert_eq!(
         env_extra.get("w"),
-        Some(&378),
-        "create_controls: full width `let w` must be 378"
+        Some(&366),
+        "create_controls: full width `let w` must be 366 (Figma step 1: 365.1)"
     );
-    assert_eq!(expect_i64(mw, "margin_x"), 14);
-    assert_eq!(expect_i64(mw, "full_w"), 378);
-    assert_eq!(expect_i64(mw, "half_w"), 168);
-    assert_eq!(expect_i64(mw, "right_col_x"), 224);
+    assert_eq!(expect_i64(mw, "margin_x"), 28);
+    assert_eq!(expect_i64(mw, "full_w"), 366);
+    assert_eq!(expect_i64(mw, "half_w"), 177);
+    assert_eq!(expect_i64(mw, "right_col_x"), 216);
 
     let (mut rects, unresolved) = parse_ctl_rects(body, &src.consts, &env_extra);
     assert!(unresolved.is_empty(), "create_controls has {} ctl call(s) with non-constant rects (loop vars?) — every main-window rect must be a plain constant", unresolved.len());
@@ -1197,7 +1197,9 @@ fn main_window_layout_dynamic_agrees() {
     // create_controls and layout_dynamic must place every control at
     // the same rect — the two sites can never drift apart (the old
     // code moved bottom controls to x=0 and START vanished under
-    // CANCEL). Full layout: shift = 0, shrink = 0, log_h = LOG_H.
+    // CANCEL). Base layout: shift = 0, shrink = 0, log_h = LOG_H,
+    // img = 0 (no Windows ISO), fmt = 0 (format rows collapsed),
+    // bot = 0.
     let src = sources();
     let exp = load_expected();
     let mw = exp.get("main_window").unwrap();
@@ -1225,13 +1227,16 @@ fn main_window_layout_dynamic_agrees() {
         squashed.contains("ifdanger{0}else{-DANGER_SLOT}"),
         "layout_dynamic must define shift as 0 when danger is visible, -DANGER_SLOT when hidden"
     );
-    // fitted_layout: full layout returns (WIN_H + shift, LOG_H).
+    // fitted_layout(desired): the desired outer height is computed
+    // in layout_dynamic from the stacked slots (WIN_H + img + fmt
+    // + shift); fitted_layout only subtracts the work-area shrink
+    // and returns (desired - shrink, LOG_H - shrink).
+    assert!(
+        squashed.contains("letdesired_outer=WIN_H+img+fmt+shift"),
+        "layout_dynamic must derive desired_outer from WIN_H + img + fmt + shift"
+    );
     let fit_body = fn_body(&src.app, "fitted_layout").expect("fitted_layout not found");
     let fit_squashed = squash_ws(fit_body);
-    assert!(
-        fit_squashed.contains("letdesired=WIN_H+shift"),
-        "fitted_layout must derive desired from WIN_H + shift"
-    );
     assert!(
         fit_squashed.contains("(desired-shrink,LOG_H-shrink)"),
         "fitted_layout must return (desired - shrink, LOG_H - shrink)"
@@ -1241,6 +1246,11 @@ fn main_window_layout_dynamic_agrees() {
     dyn_env.insert("shift".to_string(), 0);
     dyn_env.insert("shrink".to_string(), 0);
     dyn_env.insert("log_h".to_string(), src.consts["LOG_H"]);
+    // Base layout: no Windows ISO (img = 0), format rows collapsed
+    // (fmt = 0), so the bottom half sits at `bot = 0`.
+    dyn_env.insert("img".to_string(), 0);
+    dyn_env.insert("fmt".to_string(), 0);
+    dyn_env.insert("bot".to_string(), 0);
 
     let handle_key = |h: &str| -> String {
         match h {
@@ -1290,10 +1300,11 @@ fn main_window_layout_dynamic_agrees() {
         }
         placed.insert(key, rect);
     }
-    // Icon-row loop: `for (id, x, w) in [(ID_THEME_BTN, 14, 24), ...]`
-    // with `place(btn, x, ICON_ROW_Y + shift, w, 24)`.
+    // Icon-row loop: `for (id, x) in [(ID_INFO_BTN, 32), ...]`
+    // with `place(btn, x, ICON_ROW_Y + bot, 20, 20)` — Figma's
+    // four icons, 20 px at pitch 22, on the START row.
     let loop_start = dyn_body
-        .find("for (id, x, w) in")
+        .find("for (id, x) in")
         .expect("icon-row loop not found in layout_dynamic");
     let arr_start = dyn_body[loop_start..].find('[').unwrap() + loop_start;
     let arr_end = matching(dyn_body, arr_start).unwrap();
@@ -1301,14 +1312,21 @@ fn main_window_layout_dynamic_agrees() {
     for tuple in arr_text.split("),") {
         let inner = tuple.trim().trim_start_matches('(').trim_end_matches(')');
         let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
-        if parts.len() != 3 {
+        if parts.len() != 2 {
             continue;
         }
         let id = parts[0].to_string();
         let x: i64 = parts[1].parse().unwrap();
-        let w: i64 = parts[2].parse().unwrap();
-        placed.insert(id, [x, src.consts["ICON_ROW_Y"], w, 24]);
+        placed.insert(id, [x, src.consts["ICON_ROW_Y"], 20, 20]);
     }
+
+    // The theme toggle and the speed test are created but hidden
+    // (S5) and never placed by layout_dynamic, so they are outside
+    // the create/layout agreement — their creation rect is their
+    // resting rect. Everything else must agree exactly.
+    let mut created_map = created_map;
+    created_map.remove("theme_btn");
+    created_map.remove("speed_test_btn");
 
     for (key, want) in &created_map {
         let got = placed

@@ -39,6 +39,12 @@ Usage (CI):
 
 Screenshot: <out-dir>/<name>.png ; সারাংশ: <out-dir>/summary.txt
 (আর stdout-এ `RESULT:` লাইন — CI log থেকে পড়া যায়)।
+Theme: `--theme light|dark|system` — কোন theme-এ screenshot নেওয়া
+হচ্ছে, summary.txt-এর header-এ লেখা হয় (provenance: light run-এর
+screenshot-এর সঙ্গে black Figma reference মেলানো যাবে না)।
+CI-তে dark run-এর আগে workflow registry-তে AppsUseLightTheme=0 সেট
+করে (`.github/workflows/windows-gui-test.yml` দেখুন); script নিজে
+theme বদলায় না, শুধু launch-এর সময় registry-র মানটা log করে।
 """
 
 import argparse
@@ -77,8 +83,9 @@ IDC_SETTINGS_ABOUT = 30
 class Recorder:
     """প্রতিটা screen-এর ফলাফল (OK / SKIP / ERROR) জমা রাখে।"""
 
-    def __init__(self, out_dir: Path):
+    def __init__(self, out_dir: Path, theme: str = "system"):
         self.out_dir = out_dir
+        self.theme = theme
         self.results = []  # (screen, status, detail)
 
     def record(self, screen: str, status: str, detail: str = "") -> None:
@@ -88,7 +95,11 @@ class Recorder:
 
     def write_summary(self) -> Path:
         summary = self.out_dir / "summary.txt"
-        lines = ["KalaBoot UI screenshot run — summary", ""]
+        lines = [
+            "KalaBoot UI screenshot run — summary",
+            f"Theme: {self.theme}",
+            "",
+        ]
         for screen, status, detail in self.results:
             lines.append(f"{status:5} {screen}" + (f" — {detail}" if detail else ""))
         ok = sum(1 for _, s, _ in self.results if s == "OK")
@@ -102,6 +113,34 @@ class Recorder:
 
 def log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def log_os_theme() -> None:
+    """Launch-এর সময় OS theme registry-র মান log করা (provenance)।
+
+    App (`app.rs::os_is_dark`) প্রতিবার launch-এ
+    `HKCU\\...\\Themes\\Personalize\\AppsUseLightTheme` সরাসরি পড়ে —
+    তাই এই মানটাই ঠিক করে app light না dark-এ খুলবে। Windows-এ না
+    চললে (Linux-এ py_compile) কিছুই করা হয় না।
+    """
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        ) as key:
+            apps, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            try:
+                system, _ = winreg.QueryValueEx(key, "SystemUsesLightTheme")
+            except OSError:
+                system = "?"
+            log(
+                f"OS theme registry: AppsUseLightTheme={apps} "
+                f"(0=dark, 1=light), SystemUsesLightTheme={system}"
+            )
+    except Exception as exc:  # noqa: BLE001 — non-Windows / key missing
+        log(f"OS theme registry read skipped ({exc})")
 
 
 def find_window(title=None, title_re=None, timeout=10):
@@ -242,6 +281,11 @@ def main() -> int:
         help="kalaboot.exe-এর path (default: target/release/kalaboot.exe)")
     parser.add_argument("--out-dir", default="ui-screenshots",
                         help="screenshot dir (default: ui-screenshots)")
+    parser.add_argument("--theme", default="system",
+                        choices=["light", "dark", "system"],
+                        help="কোন theme-এ screenshot নেওয়া হচ্ছে — শুধু "
+                        "summary.txt-এ লেখা হয়, theme বদলায় না "
+                        "(default: system)")
     args = parser.parse_args()
 
     exe = Path(args.exe)
@@ -250,7 +294,9 @@ def main() -> int:
         return 2
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    rec = Recorder(out_dir)
+    rec = Recorder(out_dir, theme=args.theme)
+    log(f"Screenshot theme (label): {args.theme}")
+    log_os_theme()
 
     app = Application(backend="win32")
     try:

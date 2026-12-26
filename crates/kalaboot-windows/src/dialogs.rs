@@ -34,21 +34,23 @@ use windows::Win32::UI::Controls::Dialogs::{
 use windows::Win32::UI::Controls::{
     DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED, ODT_BUTTON,
 };
+use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetFocus, IsWindowEnabled, SetFocus, VK_RETURN,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetDlgItem,
-    GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, IsDialogMessageW,
-    IsWindow, LoadCursorW, LoadIconW, MessageBoxW, RegisterClassExW, SendMessageW,
-    SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage, BM_CLICK,
-    BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_GROUPBOX, BS_OWNERDRAW, CBS_DROPDOWNLIST, CS_HREDRAW,
-    CS_VREDRAW, CW_USEDEFAULT, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, ES_MULTILINE, GWLP_USERDATA,
-    GWL_STYLE, GW_CHILD, HMENU, IDC_ARROW, IDI_APPLICATION, MB_ICONWARNING, MSG, SW_SHOW, WM_CLOSE,
-    WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED,
-    WM_DRAWITEM, WM_ERASEBKGND, WM_KEYDOWN, WM_NCCREATE, WM_PAINT, WNDCLASSEXW, WS_CAPTION,
-    WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_VISIBLE,
+    AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    GetClientRect, GetDlgItem, GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextW, IsDialogMessageW, IsWindow, LoadCursorW, LoadIconW, MessageBoxW,
+    RegisterClassExW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
+    TranslateMessage, BM_CLICK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_GROUPBOX, BS_OWNERDRAW,
+    CBS_DROPDOWNLIST, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID,
+    ES_MULTILINE, GWLP_USERDATA, GWL_STYLE, GW_CHILD, HMENU, IDC_ARROW, IDI_APPLICATION,
+    MB_ICONWARNING, MSG, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_NCCREATE, WM_PAINT, WNDCLASSEXW, WS_CAPTION, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU,
+    WS_VISIBLE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_READONLY,
@@ -65,10 +67,10 @@ use crate::state::{DiskView, WueOptions};
 use crate::theme::{colorref, Theme, ThemeMode, VERSION};
 use crate::uia::{build_language_menu_entries, show_language_menu};
 use crate::winutil::{
-    checkbox_checked, combo_add, combo_get, combo_set, copy_to_clipboard, ctl, dpi_scale,
-    draw_modern_button, draw_modern_check_box, get_text, handle_dpi_changed, hinstance, make_font,
-    make_font_mono, make_font_symbol, pcw, set_checkbox, set_text, sx, wide, ControlVisualState,
-    ST_BORDER, ST_LEFT, ST_TABSTOP, ST_VSCROLL,
+    checkbox_checked, combo_add, combo_get, combo_set, copy_to_clipboard, ctl, current_dpi,
+    dpi_scale, draw_modern_button, draw_modern_check_box, get_text, handle_dpi_changed, hinstance,
+    make_font, make_font_mono, make_font_symbol, pcw, set_checkbox, set_text, sx, wide,
+    ControlVisualState, ST_BORDER, ST_LEFT, ST_TABSTOP, ST_VSCROLL,
 };
 
 const ID_OK: u32 = 1;
@@ -851,23 +853,62 @@ fn dialog_data_mut(dlg: HWND) -> Option<&'static mut DialogData> {
 
 fn open_dialog(parent: HWND, title: &str, w: i32, h: i32, data: DialogData) -> HWND {
     register_dialog_class();
-    // `w`/`h` are 96-DPI outer pixels, scaled to the current DPI.
-    let (w, h) = (sx(w), sx(h));
-    let (x, y) = centre_over(parent, w, h);
+    // `w`/`h` are 96-DPI *client* pixels — every control layout in
+    // this file positions controls in client coordinates assuming
+    // the client area is `w` x `h`.
+    //
+    // ROOT CAUSE of the clipped dialog bottoms (verification report
+    // §7.1: Update Policy "Close" half-cut, About "License"/"OK"
+    // missing, Checksum note + "Copy SHA-256" cut, Log Clear/Save/
+    // Close not visible): the scaled size used to be passed to
+    // `CreateWindowExW` as the *window* (outer) size. With
+    // `WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_EX_DLGMODALFRAME`
+    // the caption (~29-31 px at 100% DPI) plus the dialog frame
+    // shrink the real client area by that much, so the bottom ~30 px
+    // of content overflowed below the client area. Convert the
+    // desired client rect to a window rect first
+    // (`AdjustWindowRectExForDpi`, per-monitor DPI — the process is
+    // per-monitor-V2 aware, so the plain `AdjustWindowRectEx`
+    // system-DPI metrics would be wrong above 100%), and centre
+    // the resulting *window* rect over the parent. This one change
+    // fixes every dialog built here (Warning, WUE, Checksum,
+    // Settings, About, License, Selection, List, Update Policy,
+    // New Version, Log) — they all share this constructor.
+    let (cw, ch) = (sx(w), sx(h));
+    let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE;
+    let ex_style = WS_EX_DLGMODALFRAME;
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: cw,
+        bottom: ch,
+    };
+    let adjusted =
+        unsafe { AdjustWindowRectExForDpi(&mut rect, style, FALSE, ex_style, current_dpi()) };
+    if adjusted.is_err() {
+        // Fall back to the DPI-unaware variant; if that fails too,
+        // the window keeps the old (clipped) size rather than not
+        // opening at all.
+        unsafe {
+            let _ = AdjustWindowRectEx(&mut rect, style, FALSE, ex_style);
+        }
+    }
+    let (ww, wh) = (rect.right - rect.left, rect.bottom - rect.top);
+    let (x, y) = centre_over(parent, ww, wh);
     let cls = wide("KalaBootDialog");
     let ttl = wide(title);
     let boxed = Box::new(data);
     let ptr = Box::into_raw(boxed);
     let hwnd = unsafe {
         CreateWindowExW(
-            WS_EX_DLGMODALFRAME,
+            ex_style,
             pcw(&cls),
             pcw(&ttl),
-            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+            style,
             x,
             y,
-            w,
-            h,
+            ww,
+            wh,
             parent,
             HMENU::default(),
             hinstance(),
@@ -1363,6 +1404,20 @@ pub fn show_checksum(parent: HWND, theme: Theme, lang: Lang, sums: Option<&Check
         return;
     };
     let none = "—".to_string();
+    // D-20 (Figma Step 5 / Rufus `IDD_HASH`): SHA-512 is disabled
+    // by default in Rufus and only enabled with <Alt>-<H> in the
+    // main window, so its box shows the "Use <Alt>-<H> …" hint
+    // instead of a value. The core always computes SHA-512 once an
+    // ISO is verified, so the hint shows here exactly when no
+    // checksums exist yet (or the value is empty). The <Alt>-<H>
+    // enable path itself lives in the main window (`app.rs`), not
+    // in this dialog.
+    let sha512_value = d
+        .checksums
+        .as_ref()
+        .map(|c| c.sha512.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| t(d.lang(), "checksum_sha512_hint").to_string());
     let rows: [(&str, String); 4] = [
         (
             "MD5",
@@ -1385,13 +1440,7 @@ pub fn show_checksum(parent: HWND, theme: Theme, lang: Lang, sums: Option<&Check
                 .map(|c| c.sha256.clone())
                 .unwrap_or_else(|| none.clone()),
         ),
-        (
-            "SHA-512",
-            d.checksums
-                .as_ref()
-                .map(|c| c.sha512.clone())
-                .unwrap_or_else(|| none.clone()),
-        ),
+        ("SHA-512", sha512_value),
     ];
     // Rufus `IDD_HASH` rects (see docs/rufus-original-sizes.md):
     // MD5 / SHA-1 are single-line 23 px edits; SHA-256 (64 hex) and

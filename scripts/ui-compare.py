@@ -7,7 +7,19 @@ CI screenshot (আসল app window) বনাম Figma reference PNG-এর pix
 Usage:
     python3 scripts/ui-compare.py --screenshot shot.png --reference ref.png \
         [--spec regions.json] [--threshold 10] [--tolerance 1.0] \
-        [--json-out out.json] [--md-out out.md] [--diff-out diff.png]
+        [--json-out out.json] [--md-out out.md] [--diff-out diff.png] \
+        [--theme dark] [--reference-theme black] [--commit abc1234]
+
+Same-theme তুলনা: screenshot আর reference একই theme-এর হতে হবে —
+নইলে diff-এর বেশিরভাগটাই theme inversion হয় (W10: raw 97%+)।
+`--theme` = screenshot-এর theme (light/dark/system),
+`--reference-theme` = reference-এর theme; না দিলে reference PNG-এর
+পাশের `spec.json`-এর `theme_captured` থেকে নেওয়া হয়
+(docs/ui-reference/spec.json: black)। দুটো জানা থাকলে আর না মিললে
+রিপোর্টে THEME MISMATCH warning লেখা হয় (exit code বদলায় না —
+cross-theme diagnostic diff-ও মাঝে মাঝে দরকার হয়)।
+প্রতিটা রিপোর্টে (JSON + Markdown) commit hash থাকে: `--commit`
+না দিলে `git rev-parse --short HEAD` থেকে নেওয়া হয়।
 
 Exit codes:
     0  MATCH  (diff% <= tolerance)
@@ -19,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -294,12 +307,52 @@ def find_default_reference(screenshot: Path) -> Path:
     )
 
 
+def detect_commit(explicit: str | None) -> str:
+    """রিপোর্টের commit hash: --commit না দিলে git থেকে (best-effort)।"""
+    if explicit:
+        return explicit
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except Exception:  # noqa: BLE001 — git নেই / timeout: unknown-ই ঠিক
+        pass
+    return "unknown"
+
+
+def detect_reference_theme(explicit: str | None, ref_path: Path) -> str:
+    """Reference-এর theme: --reference-theme না দিলে reference PNG-এর
+    পাশের spec.json-এর `theme_captured` থেকে (docs/ui-reference-এর
+    ক্ষেত্রে `black`); না পেলে `unknown`।"""
+    if explicit:
+        return explicit
+    spec_path = ref_path.parent / "spec.json"
+    try:
+        data = json.loads(spec_path.read_text(encoding="utf-8"))
+        theme = data.get("theme_captured") if isinstance(data, dict) else None
+        if isinstance(theme, str) and theme.strip():
+            return theme.strip().lower()
+    except (OSError, json.JSONDecodeError, ValueError):
+        pass
+    return "unknown"
+
+
 def render_markdown(result: dict) -> str:
     lines = [
         "# UI Compare Report",
         "",
+        f"- Commit: `{result['commit']}`",
         f"- Screenshot: `{result['screenshot']}` ({result['screenshot_size'][0]}x{result['screenshot_size'][1]})",
         f"- Reference: `{result['reference']}` ({result['reference_size'][0]}x{result['reference_size'][1]})",
+        f"- Screenshot theme: {result['screenshot_theme']} | "
+        f"Reference theme: {result['reference_theme']} | "
+        f"Theme match: {result['theme_match']}",
         f"- Threshold (per-channel): {result['threshold']}",
         f"- Tolerance: {result['tolerance_pct']}%",
         "",
@@ -363,6 +416,26 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json-out", help="JSON রিপোর্ট path")
     ap.add_argument("--md-out", help="Markdown রিপোর্ট path")
     ap.add_argument("--diff-out", help="Diff image (লাল mark) PNG path")
+    ap.add_argument(
+        "--theme",
+        choices=["light", "dark", "black", "white", "system", "unknown"],
+        default="unknown",
+        help="screenshot-এর theme (CI-তে ui-screenshots-light=light, "
+        "ui-screenshots-dark=dark; Figma black reference-এর সঙ্গে "
+        "মেলাতে dark/black দিন)",
+    )
+    ap.add_argument(
+        "--reference-theme",
+        choices=["light", "dark", "black", "white", "system", "unknown"],
+        default=None,
+        help="reference PNG-এর theme (না দিলে reference-এর পাশের "
+        "spec.json-এর theme_captured থেকে নেওয়া হয়)",
+    )
+    ap.add_argument(
+        "--commit",
+        default=None,
+        help="রিপোর্টে লেখার commit hash (default: git rev-parse --short HEAD)",
+    )
     args = ap.parse_args(argv)
 
     try:
@@ -384,7 +457,27 @@ def main(argv: list[str] | None = None) -> int:
         ref = load_image(ref_path, "Reference")
         check_not_blank(ref, "Reference")
 
+        # Theme pair: dark/black একই জিনিস (app-এর Black mode = Figma
+        # black reference), light/white-ও তাই। `system` মানে runner-এর
+        # OS theme — তুলনার সময় তা light/dark-এর কোনটা তা জানা যায় না,
+        # তাই mismatch যাচাইয়ে `system` গোনা হয় না।
+        theme_alias = {"black": "dark", "white": "light"}
+        shot_theme = theme_alias.get(args.theme, args.theme)
+        ref_theme_raw = detect_reference_theme(args.reference_theme, ref_path)
+        ref_theme = theme_alias.get(ref_theme_raw, ref_theme_raw)
+        theme_match: bool | None = None
+        if shot_theme not in ("unknown", "system") and ref_theme != "unknown":
+            theme_match = shot_theme == ref_theme
+
         notes: list[str] = []
+        if theme_match is False:
+            notes.append(
+                f"THEME MISMATCH: screenshot theme '{args.theme}' বনাম "
+                f"reference theme '{ref_theme_raw}' — diff-এর বেশিরভাগই "
+                "theme inversion হতে পারে; matching-theme pair দিয়ে "
+                "আবার তুলনা করুন (dark screenshot বনাম black reference, "
+                "বা light screenshot বনাম white reference)。"
+            )
         if ref.size != (REF_WIDTH, REF_HEIGHT):
             notes.append(
                 f"Reference size {ref.size[0]}x{ref.size[1]} — "
@@ -411,10 +504,14 @@ def main(argv: list[str] | None = None) -> int:
             "total_pixels": total,
             "threshold": args.threshold,
             "tolerance_pct": args.tolerance,
+            "commit": detect_commit(args.commit),
             "screenshot": str(shot_path),
             "screenshot_size": list(shot_raw.size),
+            "screenshot_theme": args.theme,
             "reference": str(ref_path),
             "reference_size": list(ref.size),
+            "reference_theme": ref_theme_raw,
+            "theme_match": theme_match,
             "regions": region_results,
             "notes": notes,
         }
@@ -436,6 +533,8 @@ def main(argv: list[str] | None = None) -> int:
 
         print(f"Verdict: {verdict} — diff {diff_pct}% "
               f"({diff_pixels}/{total} pixels, threshold {args.threshold})")
+        print(f"Commit: {result['commit']} | screenshot theme: {args.theme} | "
+              f"reference theme: {ref_theme_raw} | theme match: {theme_match}")
         for r in region_results:
             if "error" in r:
                 print(f"  region {r['name']}: {r['error']}")

@@ -15,6 +15,26 @@
 #   6. GUI screenshot — আসল main window-এর screenshot নেওয়া হয়
 #      (gui-screenshot-*.png, artifact হিসেবে upload হয়), যাতে UI
 #      Figma design-এর সঙ্গে side-by-side মিলিয়ে যাচাই করা যায়।
+#   7. Same-theme UI comparison — pywinauto screenshot দুই theme-এই
+#      নেওয়া হয় (light + dark): runner light theme-এ চলে, আর app-এর
+#      Theme setting "System (follow Windows)", তাই default run-টা
+#      light-এ আসে। Figma reference কালো (black) theme-এ
+#      (`docs/ui-reference/spec.json`: `theme_captured: black`) —
+#      black-vs-black তুলনা ছাড়া pixel-diff-এর 97%+ শুধু theme
+#      inversion-ই হয় (docs/uiux-final-verification-report.md §৫)।
+#      তাই light run-এর পর registry-তে AppsUseLightTheme=0 /
+#      SystemUsesLightTheme=0 সেট করে dark run-টাও নেওয়া হয়।
+#      App প্রতিবার launch-এ registry সরাসরি পড়ে
+#      (`crates/kalaboot-windows/src/app.rs::os_is_dark`, theme_mode
+#      প্রতিবার `System` থেকে শুরু হয়, persist হয় না) — তাই
+#      WM_SETTINGCHANGE broadcast / relogin ছাড়াই নতুন process-টা
+#      dark theme-এ খোলে। Dark run-এ first-run update-policy dialog
+#      আর আসে না (light run-এই UpdateInterval save হয়ে যায়) — 02/07
+#      dark-এ SKIP হওয়া expected। Dark run-এর পর light theme ফিরিয়ে
+#      দেওয়া হয়, যাতে পরের PowerShell screenshot step আগের মতোই
+#      light-এ থাকে। App-কে Black mode force করার কোনো CLI flag /
+#      env var নেই (main.rs-এ কোনো arg parsing নেই) — registry-ই
+#      একমাত্র উপায়; force-Black flag চাইলে Rust code-এ যোগ করতে হবে।
 #
 # এই workflow যা যাচাই করে না (স্পষ্ট সীমা):
 #   - আসল USB-তে লেখা / real-disk write — runner-এ কোনো test USB নেই,
@@ -99,28 +119,79 @@ jobs:
           .\target\release\kalaboot-cli.exe --help
           .\target\release\kalaboot-cli.exe list
 
-      # pywinauto UI screenshot run — 12টা screen ঘুরে screenshot নেয়
-      # (scripts/ui-screenshot-test.py)। এই step-ই GUI launch করা
-      # step-গুলোর মধ্যে FIRST হতে হবে: first-run update-policy dialog
-      # runner-এ একবারই আসে (dismiss-এর পর registry-তে UpdateInterval
-      # save হয়ে যায়), তাই pywinauto-কে প্রথম সুযোগ দিতে হয় — নইলে
-      # নিচের PowerShell step-এর Enter dismiss সেটা খেয়ে ফেলত।
+      # pywinauto UI screenshot run — LIGHT theme (runner default):
+      # 12টা screen ঘুরে screenshot নেয় (scripts/ui-screenshot-test.py)।
+      # এই step-ই GUI launch করা step-গুলোর মধ্যে FIRST হতে হবে: first-run
+      # update-policy dialog runner-এ একবারই আসে (dismiss-এর পর registry-তে
+      # UpdateInterval save হয়ে যায়), তাই pywinauto-কে প্রথম সুযোগ দিতে হয়
+      # — নইলে নিচের PowerShell step-এর Enter dismiss সেটা খেয়ে ফেলত।
       # কিছু screen (WUE / wrong-disk / ISO verify / warning dialog)
       # USB + ISO + write flow ছাড়া খোলে না — script সেগুলো SKIP +
       # log করে, step fail করে না। শুধু main window না খুললেই fail।
-      - name: UI screenshots via pywinauto (12 screens)
+      # Artifact নাম বদলানো হয়নি (kalaboot-ui-screenshots-pywinauto) —
+      # downstream tooling ওই নামেই download করে।
+      - name: UI screenshots via pywinauto — light theme (12 screens)
         shell: pwsh
         run: |
           python -m pip install pywinauto pillow
-          python scripts/ui-screenshot-test.py --exe target/release/kalaboot.exe --out-dir ui-screenshots
+          python scripts/ui-screenshot-test.py --exe target/release/kalaboot.exe --out-dir ui-screenshots-light --theme light
 
-      - name: Upload pywinauto UI screenshots
+      - name: Upload pywinauto UI screenshots (light)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: kalaboot-ui-screenshots-pywinauto
-          path: ui-screenshots/
+          path: ui-screenshots-light/
           retention-days: 7
+
+      # Dark theme-এ চালানো: HKCU\...\Themes\Personalize-এ
+      # AppsUseLightTheme=0 (app-এটাই পড়ে: app.rs::os_is_dark) আর
+      # SystemUsesLightTheme=0 (OS shell-ও dark)। App প্রতিবার launch-এ
+      # registry সরাসরি পড়ে, তাই broadcast/relogin লাগে না — পরের
+      # step-এর নতুন process-টাই dark theme-এ খুলবে। New-ItemProperty
+      # -Force: fresh runner-এ key/value না থাকলেও চলে।
+      - name: Set Windows dark theme (registry, for dark screenshots)
+        shell: pwsh
+        run: |
+          $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          New-Item -Path $personalize -Force | Out-Null
+          New-ItemProperty -Path $personalize -Name AppsUseLightTheme -Value 0 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path $personalize -Name SystemUsesLightTheme -Value 0 -PropertyType DWord -Force | Out-Null
+          $v = Get-ItemProperty -Path $personalize
+          Write-Host ("Dark theme set: AppsUseLightTheme={0} SystemUsesLightTheme={1}" -f $v.AppsUseLightTheme, $v.SystemUsesLightTheme)
+          if ($v.AppsUseLightTheme -ne 0) { throw "AppsUseLightTheme is not 0 — dark screenshots would be light" }
+
+      # pywinauto UI screenshot run — DARK theme (black-vs-black তুলনার
+      # জন্য; Figma reference কালো)। Light run-এর মতোই 12 screen, কিন্তু
+      # first-run update-policy dialog আর আসবে না (UpdateInterval light
+      # run-এই save হয়ে গেছে) — তাই 02-update-policy আর 07-new-version
+      # এই run-এ SKIP হবে, সেটা expected, fail নয়।
+      - name: UI screenshots via pywinauto — dark theme (12 screens)
+        shell: pwsh
+        run: |
+          python -m pip install pywinauto pillow
+          python scripts/ui-screenshot-test.py --exe target/release/kalaboot.exe --out-dir ui-screenshots-dark --theme dark
+
+      - name: Upload pywinauto UI screenshots (dark)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: kalaboot-ui-screenshots-pywinauto-dark
+          path: ui-screenshots-dark/
+          retention-days: 7
+
+      # Light theme ফিরিয়ে দেওয়া — পরের PowerShell GUI screenshot step
+      # (gui-screenshot-01/02) আগের মতোই light-এ থাকে। Runner ephemeral,
+      # তবু restore করা হলো যাতে পরের step-গুলো theme-নির্ভর না হয়।
+      - name: Restore Windows light theme (registry)
+        shell: pwsh
+        if: always()
+        run: |
+          $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          New-ItemProperty -Path $personalize -Name AppsUseLightTheme -Value 1 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path $personalize -Name SystemUsesLightTheme -Value 1 -PropertyType DWord -Force | Out-Null
+          $v = Get-ItemProperty -Path $personalize
+          Write-Host ("Light theme restored: AppsUseLightTheme={0} SystemUsesLightTheme={1}" -f $v.AppsUseLightTheme, $v.SystemUsesLightTheme)
 
       - name: GUI launch smoke test
         shell: pwsh
